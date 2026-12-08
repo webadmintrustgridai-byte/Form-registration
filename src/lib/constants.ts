@@ -127,11 +127,10 @@ export const GENDER_OPTIONS = [
 export const WIZARD_STEPS = [
   { id: 1, title: 'Personal Info', shortTitle: 'Personal', description: 'Identity, contact & photo' },
   { id: 2, title: 'Academic Details', shortTitle: 'Academics', description: 'Education & resume upload' },
-  { id: 3, title: 'Technical Skills', shortTitle: 'Skills', description: 'Stack, cloud & coding profiles' },
+  { id: 3, title: 'Technical Skills', shortTitle: 'Skills', description: 'Stack, typed skills & profiles' },
   { id: 4, title: 'Project Details', shortTitle: 'Projects', description: 'Engineering builds & links' },
   { id: 5, title: 'Experience', shortTitle: 'Experience', description: 'Internships & work history' },
-  { id: 6, title: 'Assessment', shortTitle: 'Assessment', description: 'Domain, work mode & readiness' },
-  { id: 7, title: 'Declaration', shortTitle: 'Submit', description: 'Verification & digital signature' },
+  { id: 6, title: 'Declaration', shortTitle: 'Submit', description: 'Verification & digital signature' },
 ] as const
 
 export const LANDING_BENEFITS = [

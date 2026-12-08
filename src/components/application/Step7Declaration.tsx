@@ -55,9 +55,9 @@ export function Step7Declaration({ form }: StepProps) {
             </span>
           </div>
           <div>
-            <span className="text-muted-foreground block text-xs">Preferred Domain</span>
+            <span className="text-muted-foreground block text-xs">Experience Entries</span>
             <span className="font-semibold">
-              {values.preferredDomain} ({values.preferredWorkMode})
+              {(values.internships?.length || 0) + (values.workExperiences?.length || 0)} Entry(s)
             </span>
           </div>
           <div>

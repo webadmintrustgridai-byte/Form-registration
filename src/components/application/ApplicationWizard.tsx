@@ -26,7 +26,6 @@ import {
   step3Schema,
   step4Schema,
   step5Schema,
-  step6Schema,
   step7Schema,
 } from '@/lib/validation'
 import { cn } from '@/lib/utils'
@@ -47,7 +46,6 @@ import { Step2AcademicDetails } from '@/components/application/Step2AcademicDeta
 import { Step3TechnicalSkills } from '@/components/application/Step3TechnicalSkills'
 import { Step4Projects } from '@/components/application/Step4Projects'
 import { Step5Experience } from '@/components/application/Step5Experience'
-import { Step6Assessment } from '@/components/application/Step6Assessment'
 import { Step7Declaration } from '@/components/application/Step7Declaration'
 
 const DRAFT_STORAGE_KEY = 'trustgrid_getg3_draft_v1'
@@ -113,6 +111,7 @@ const DEFAULT_VALUES: ApplicationFormValues = {
   cloudSkills: [],
   devopsSkills: [],
   aiMlSkills: [],
+  customSkills: [],
   frameworksKnown: '',
   openSourceContributions: '',
   certifications: '',
@@ -136,11 +135,6 @@ const DEFAULT_VALUES: ApplicationFormValues = {
   internships: [],
   workExperiences: [],
 
-  problemSolvingRating: 'Intermediate',
-  preferredDomain: 'Full Stack Engineering',
-  preferredWorkMode: 'Hybrid',
-  availableJoiningDate: '',
-
   declarationAccepted: false,
   digitalSignature: '',
   submissionDate: todayIsoDate(),
@@ -152,7 +146,6 @@ const STEP_SCHEMAS = [
   step3Schema,
   step4Schema,
   step5Schema,
-  step6Schema,
   step7Schema,
 ]
 
@@ -197,7 +190,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
           submissionDate: todayIsoDate(),
         })
         if (typeof parsed.currentStep === 'number') {
-          setCurrentStep(Math.min(Math.max(parsed.currentStep, 1), 7))
+          setCurrentStep(Math.min(Math.max(parsed.currentStep, 1), 6))
         }
         if (Array.isArray(parsed.completedSteps)) {
           setCompletedSteps(parsed.completedSteps)
@@ -340,7 +333,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
     if (!valid) return
 
     setCompletedSteps((prev) => Array.from(new Set([...prev, currentStep])))
-    setCurrentStep((prev) => Math.min(prev + 1, 7))
+    setCurrentStep((prev) => Math.min(prev + 1, 6))
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -366,7 +359,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
 
   const handleFinalSubmit = async () => {
     setSubmitError(null)
-    for (let s = 1; s <= 7; s++) {
+    for (let s = 1; s <= 6; s++) {
       const ok = await validateStep(s)
       if (!ok) {
         setCurrentStep(s)
@@ -468,7 +461,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
         </div>
 
         {/* Step Pills */}
-        <div className="mt-4 grid grid-cols-7 gap-1.5">
+        <div className="mt-4 grid grid-cols-6 gap-1.5">
           {WIZARD_STEPS.map((step) => {
             const isActive = step.id === currentStep
             const isDone = completedSteps.includes(step.id)
@@ -554,8 +547,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
             {currentStep === 3 && <Step3TechnicalSkills form={form} />}
             {currentStep === 4 && <Step4Projects form={form} />}
             {currentStep === 5 && <Step5Experience form={form} />}
-            {currentStep === 6 && <Step6Assessment form={form} />}
-            {currentStep === 7 && <Step7Declaration form={form} />}
+            {currentStep === 6 && <Step7Declaration form={form} />}
           </motion.div>
         </AnimatePresence>
 
@@ -582,7 +574,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
             {PROGRAM_INFO.company} • {PROGRAM_INFO.shortPosition}
           </div>
 
-          {currentStep < 7 ? (
+          {currentStep < 6 ? (
             <Button type="button" onClick={handleNext}>
               Save &amp; Continue
               <ArrowRight className="h-4 w-4" />
@@ -618,7 +610,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
           <DialogHeader>
             <DialogTitle>Discard current draft?</DialogTitle>
             <DialogDescription>
-              This will clear all saved progress and reset all 7 steps of your GET-G3 application.
+              This will clear all saved progress and reset all 6 steps of your GET-G3 application.
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2 pt-2">

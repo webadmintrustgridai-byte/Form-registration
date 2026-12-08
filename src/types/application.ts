@@ -91,6 +91,7 @@ export interface ApplicationFormValues {
   cloudSkills: string[]
   devopsSkills: string[]
   aiMlSkills: string[]
+  customSkills?: string[]
   frameworksKnown?: string
   openSourceContributions?: string
   certifications?: string
@@ -106,9 +107,9 @@ export interface ApplicationFormValues {
   internships: InternshipEntry[]
   workExperiences: WorkExperienceEntry[]
 
-  // Step 6: Assessment
-  problemSolvingRating: 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert'
-  preferredDomain:
+  // Step 6 (Optional/Removed from wizard)
+  problemSolvingRating?: 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert'
+  preferredDomain?:
     | 'Frontend Engineering'
     | 'Backend Engineering'
     | 'Full Stack Engineering'
@@ -117,8 +118,8 @@ export interface ApplicationFormValues {
     | 'Cloud Engineering'
     | 'Data Engineering'
     | 'QA Automation'
-  preferredWorkMode: 'Remote' | 'Hybrid' | 'Onsite'
-  availableJoiningDate: string
+  preferredWorkMode?: 'Remote' | 'Hybrid' | 'Onsite'
+  availableJoiningDate?: string
 
   // Step 7: Declaration
   declarationAccepted: boolean

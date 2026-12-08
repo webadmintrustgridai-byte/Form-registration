@@ -134,6 +134,7 @@ function sanitizePayload(values: ApplicationFormValues) {
       cloudSkills: values.cloudSkills,
       devopsSkills: values.devopsSkills,
       aiMlSkills: values.aiMlSkills,
+      customSkills: values.customSkills || [],
       frameworksKnown: sanitizeText(values.frameworksKnown || ''),
       openSourceContributions: sanitizeText(values.openSourceContributions || ''),
       certifications: sanitizeText(values.certifications || ''),
@@ -166,10 +167,10 @@ function sanitizePayload(values: ApplicationFormValues) {
       })),
     },
     assessment: {
-      problemSolvingRating: values.problemSolvingRating,
-      preferredDomain: values.preferredDomain,
-      preferredWorkMode: values.preferredWorkMode,
-      availableJoiningDate: values.availableJoiningDate,
+      problemSolvingRating: values.problemSolvingRating || 'Intermediate',
+      preferredDomain: values.preferredDomain || 'Full Stack Engineering',
+      preferredWorkMode: values.preferredWorkMode || 'Hybrid',
+      availableJoiningDate: values.availableJoiningDate || '',
     },
     declaration: {
       declarationAccepted: values.declarationAccepted,
@@ -330,6 +331,7 @@ function buildRecruiterRecord(
       ...values.cloudSkills,
       ...values.devopsSkills,
       ...values.aiMlSkills,
+      ...(values.customSkills || []),
     ])
   )
 
@@ -357,10 +359,10 @@ function buildRecruiterRecord(
     internshipsCount: values.internships.length,
     internships: values.internships,
     workExperiences: values.workExperiences,
-    problemSolvingRating: values.problemSolvingRating,
-    preferredDomain: values.preferredDomain,
-    preferredWorkMode: values.preferredWorkMode,
-    availableJoiningDate: values.availableJoiningDate,
+    problemSolvingRating: values.problemSolvingRating || 'Intermediate',
+    preferredDomain: values.preferredDomain || 'Full Stack Engineering',
+    preferredWorkMode: values.preferredWorkMode || 'Hybrid',
+    availableJoiningDate: values.availableJoiningDate || '',
     photoUrl,
     resumeUrl,
     status: 'Submitted',

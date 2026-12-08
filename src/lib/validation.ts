@@ -265,6 +265,7 @@ export const step3Schema = z
     cloudSkills: z.array(z.string()),
     devopsSkills: z.array(z.string()),
     aiMlSkills: z.array(z.string()),
+    customSkills: z.array(z.string()).optional(),
     frameworksKnown: z.string().trim().optional(),
     openSourceContributions: z.string().trim().optional(),
     certifications: z.string().trim().optional(),
@@ -281,7 +282,8 @@ export const step3Schema = z
       data.databaseSkills.length +
       data.cloudSkills.length +
       data.devopsSkills.length +
-      data.aiMlSkills.length
+      data.aiMlSkills.length +
+      (data.customSkills?.length || 0)
 
     if (totalSkills < 5) {
       ctx.addIssue({
@@ -359,7 +361,6 @@ export const fullApplicationSchema = step1Schema
   .and(step3Schema)
   .and(step4Schema)
   .and(step5Schema)
-  .and(step6Schema)
   .and(step7Schema)
 
 export const STEP_FIELD_MAP: Record<number, (keyof ApplicationFormValues)[]> = {
@@ -418,6 +419,7 @@ export const STEP_FIELD_MAP: Record<number, (keyof ApplicationFormValues)[]> = {
     'cloudSkills',
     'devopsSkills',
     'aiMlSkills',
+    'customSkills',
     'frameworksKnown',
     'openSourceContributions',
     'certifications',
@@ -428,13 +430,7 @@ export const STEP_FIELD_MAP: Record<number, (keyof ApplicationFormValues)[]> = {
   ],
   4: ['projects'],
   5: ['internships', 'workExperiences'],
-  6: [
-    'problemSolvingRating',
-    'preferredDomain',
-    'preferredWorkMode',
-    'availableJoiningDate',
-  ],
-  7: ['declarationAccepted', 'digitalSignature', 'submissionDate'],
+  6: ['declarationAccepted', 'digitalSignature', 'submissionDate'],
 }
 
 export function computeCompletionPercentage(values: Partial<ApplicationFormValues>): number {
@@ -459,10 +455,10 @@ export function computeCompletionPercentage(values: Partial<ApplicationFormValue
       (values.databaseSkills?.length || 0) +
       (values.cloudSkills?.length || 0) +
       (values.devopsSkills?.length || 0) +
-      (values.aiMlSkills?.length || 0) >=
+      (values.aiMlSkills?.length || 0) +
+      (values.customSkills?.length || 0) >=
       5,
     Boolean(values.projects && values.projects.length >= 1 && (values.projects[0]?.description?.length || 0) >= 100),
-    Boolean(values.preferredDomain && values.preferredWorkMode && values.availableJoiningDate),
     Boolean(values.declarationAccepted && values.digitalSignature),
   ]
 

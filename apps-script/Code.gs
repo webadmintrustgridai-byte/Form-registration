@@ -259,7 +259,8 @@ function validatePayload_(payload) {
     (s.databaseSkills || []).length +
     (s.cloudSkills || []).length +
     (s.devopsSkills || []).length +
-    (s.aiMlSkills || []).length;
+    (s.aiMlSkills || []).length +
+    (s.customSkills || []).length;
   if (totalSkills < 5) {
     return 'At least 5 total technical skills are required.';
   }
@@ -401,7 +402,8 @@ function getAllApplicationsForDashboard_() {
         skills.databaseSkills || [],
         skills.cloudSkills || [],
         skills.devopsSkills || [],
-        skills.aiMlSkills || []
+        skills.aiMlSkills || [],
+        skills.customSkills || []
       );
 
       results.push({

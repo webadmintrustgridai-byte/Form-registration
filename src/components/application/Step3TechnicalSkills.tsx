@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { UseFormReturn } from 'react-hook-form'
-import { Check } from 'lucide-react'
+import { Check, Plus, X } from 'lucide-react'
 import { ApplicationFormValues } from '@/types/application'
 import {
   AI_ML_SKILLS,
@@ -16,6 +17,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 
 interface StepProps {
   form: UseFormReturn<ApplicationFormValues>
@@ -45,6 +47,8 @@ export function Step3TechnicalSkills({ form }: StepProps) {
   const cloudSkills = watch('cloudSkills') || []
   const devopsSkills = watch('devopsSkills') || []
   const aiMlSkills = watch('aiMlSkills') || []
+  const customSkills = watch('customSkills') || []
+  const [skillInput, setSkillInput] = useState('')
 
   const totalSkills =
     programmingLanguages.length +
@@ -53,7 +57,32 @@ export function Step3TechnicalSkills({ form }: StepProps) {
     databaseSkills.length +
     cloudSkills.length +
     devopsSkills.length +
-    aiMlSkills.length
+    aiMlSkills.length +
+    customSkills.length
+
+  const handleAddCustomSkill = () => {
+    const trimmed = skillInput.trim()
+    if (!trimmed) return
+    const entries = trimmed
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && !customSkills.includes(s))
+    if (entries.length > 0) {
+      setValue('customSkills', [...customSkills, ...entries], {
+        shouldValidate: true,
+        shouldDirty: true,
+      })
+    }
+    setSkillInput('')
+  }
+
+  const handleRemoveCustomSkill = (skill: string) => {
+    setValue(
+      'customSkills',
+      customSkills.filter((s) => s !== skill),
+      { shouldValidate: true, shouldDirty: true }
+    )
+  }
 
   const toggleArrayValue = (field: SkillFieldKey, item: string) => {
     const current = watch(field) || []
@@ -158,6 +187,68 @@ export function Step3TechnicalSkills({ form }: StepProps) {
             </div>
           </div>
         ))}
+      </div>
+
+      {/* Typed / Custom Skills */}
+      <div className="rounded-2xl border border-border/70 bg-muted/15 p-5 space-y-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <h4 className="font-display text-sm font-semibold">
+              Type Additional Skills (Optional)
+            </h4>
+            <p className="text-xs text-muted-foreground">
+              Type any additional tools, libraries, or skills not listed above (separate with
+              comma or press Enter).
+            </p>
+          </div>
+          <span className="text-xs text-muted-foreground">
+            {customSkills.length} added
+          </span>
+        </div>
+
+        <div className="flex gap-2">
+          <Input
+            value={skillInput}
+            onChange={(e) => setSkillInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                handleAddCustomSkill()
+              }
+            }}
+            placeholder="e.g. GraphQL, Kafka, Redis, WebSockets, Playwright"
+          />
+          <Button
+            type="button"
+            variant="outline"
+            onClick={handleAddCustomSkill}
+            className="shrink-0"
+          >
+            <Plus className="h-4 w-4" />
+            Add Skill
+          </Button>
+        </div>
+
+        {customSkills.length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {customSkills.map((skill) => (
+              <span
+                key={skill}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#3B82F6]/30 bg-[#3B82F6]/10 px-3 py-1 text-xs font-medium text-foreground"
+              >
+                {skill}
+                <button
+                  type="button"
+                  onClick={() => handleRemoveCustomSkill(skill)}
+                  className="rounded-full p-0.5 text-muted-foreground hover:text-destructive"
+                  aria-label={`Remove ${skill}`}
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Frameworks, Open Source, Certifications */}
