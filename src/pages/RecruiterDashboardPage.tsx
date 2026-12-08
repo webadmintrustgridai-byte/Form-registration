@@ -59,7 +59,7 @@ import { useToast } from '@/components/common/ToastProvider'
 
 const CHART_COLORS = ['#2563EB', '#06B6D4', '#10B981', '#3B82F6', '#6366F1', '#14B8A6']
 const ADMIN_AUTH_SESSION_KEY = 'trustgrid_admin_authenticated_v1'
-const ADMIN_EMAIL = 'poojasri@gmail.com'
+const ADMIN_EMAIL = 'poojasri@trustgrid.ai'
 const ADMIN_PASS = 'Pooj@2004*'
 
 export function RecruiterDashboardPage() {
