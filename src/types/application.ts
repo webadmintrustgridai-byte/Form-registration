@@ -121,7 +121,8 @@ export interface ApplicationFormValues {
   preferredWorkMode?: 'Remote' | 'Hybrid' | 'Onsite'
   availableJoiningDate?: string
 
-  // Step 7: Declaration
+  // Undertaking & Step 7: Declaration
+  undertakingAccepted?: boolean
   declarationAccepted: boolean
   digitalSignature: string
   submissionDate: string

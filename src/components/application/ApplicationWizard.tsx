@@ -43,6 +43,7 @@ import {
 } from '@/components/ui/dialog'
 import { Step1PersonalInfo } from '@/components/application/Step1PersonalInfo'
 import { FormZero } from '@/components/application/FormZero'
+import { UndertakingConsentPage } from '@/components/application/UndertakingConsentPage'
 import { Step2AcademicDetails } from '@/components/application/Step2AcademicDetails'
 import { Step3TechnicalSkills } from '@/components/application/Step3TechnicalSkills'
 import { Step4Projects } from '@/components/application/Step4Projects'
@@ -131,6 +132,7 @@ const DEFAULT_VALUES: ApplicationFormValues = {
   preferredDomain: undefined,
   preferredWorkMode: undefined,
   availableJoiningDate: '',
+  undertakingAccepted: false,
   declarationAccepted: false,
   digitalSignature: '',
   submissionDate: todayIsoDate(),
@@ -277,6 +279,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
   const { toast } = useToast()
   const [currentStep, setCurrentStep] = useState(1)
   const [isApplicationStarted, setIsApplicationStarted] = useState(false)
+  const [undertakingAccepted, setUndertakingAccepted] = useState(false)
   const [draftApplicationId, setDraftApplicationId] = useState<string | null>(null)
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
   const [hasRestoredDraft, setHasRestoredDraft] = useState(false)
@@ -315,6 +318,9 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
           ...parsed.values,
           submissionDate: todayIsoDate(),
         })
+        if (parsed.undertakingAccepted || parsed.values?.undertakingAccepted) {
+          setUndertakingAccepted(true)
+        }
         if (parsed.draftApplicationId) {
           setDraftApplicationId(String(parsed.draftApplicationId))
           setIsApplicationStarted(true)
@@ -323,6 +329,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
           }
         } else if (typeof parsed.currentStep === 'number' && parsed.currentStep >= 2) {
           setIsApplicationStarted(true)
+          setUndertakingAccepted(true)
           setCurrentStep(parsed.currentStep === 7 ? 7 : Math.min(parsed.currentStep - 1, 7))
         }
         if (parsed.savedAt) setLastSavedAt(parsed.savedAt)
@@ -360,6 +367,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
             currentStep,
             draftApplicationId,
             isApplicationStarted,
+            undertakingAccepted,
             savedAt,
           })
         )
@@ -386,6 +394,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
               currentStep,
               draftApplicationId,
               isApplicationStarted,
+              undertakingAccepted,
               savedAt,
             })
           )
@@ -403,7 +412,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
         }
       }
     },
-    [currentStep, draftApplicationId, form, isApplicationStarted, toast]
+    [currentStep, draftApplicationId, form, isApplicationStarted, toast, undertakingAccepted]
   )
 
   // Debounced auto-save every 1.2s after changes
@@ -437,6 +446,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
       const applicationId = await createApplicationDraft(parsed.data)
       setDraftApplicationId(applicationId)
       setIsApplicationStarted(true)
+      setUndertakingAccepted(false)
       setCurrentStep(1)
       setSubmissionIssues([])
       window.scrollTo({ top: 0, behavior: 'smooth' })
@@ -548,6 +558,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
     form.reset({ ...DEFAULT_VALUES, submissionDate: todayIsoDate() })
     setCurrentStep(1)
     setIsApplicationStarted(false)
+    setUndertakingAccepted(false)
     setDraftApplicationId(null)
     setSubmissionIssues([])
     setFormZeroError(null)
@@ -646,6 +657,27 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
             </Button>
           </div>
         </form>
+      ) : !undertakingAccepted ? (
+        <UndertakingConsentPage
+          form={form}
+          draftApplicationId={draftApplicationId}
+          onBack={() => {
+            setIsApplicationStarted(false)
+            window.scrollTo({ top: 0, behavior: 'smooth' })
+          }}
+          onAccept={() => {
+            form.setValue('undertakingAccepted', true, { shouldDirty: true })
+            form.setValue('declarationAccepted', true, { shouldDirty: true })
+            setUndertakingAccepted(true)
+            setCurrentStep(1)
+            toast({
+              type: 'success',
+              title: 'Undertaking Accepted',
+              description: 'You may now proceed with your application sections.',
+            })
+            window.scrollTo({ top: 0, behavior: 'smooth' })
+          }}
+        />
       ) : (
         <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
           <aside className="rounded-3xl bg-[#E0F2FE] p-4 sm:p-5 lg:sticky lg:top-24">
