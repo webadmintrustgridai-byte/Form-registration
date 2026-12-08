@@ -27,6 +27,7 @@ import {
   Search,
   ShieldAlert,
   Sparkles,
+  Trash2,
   Users,
 } from 'lucide-react'
 import { Label } from '@/components/ui/label'
@@ -34,7 +35,10 @@ import { BrandLogo } from '@/components/common/BrandLogo'
 import { RecruiterCandidateRecord } from '@/types/application'
 import { PREFERRED_DOMAINS, WORK_MODES } from '@/lib/constants'
 import { formatDateReadable } from '@/lib/utils'
-import { fetchRecruiterCandidates } from '@/services/api'
+import {
+  deleteCandidateRecord,
+  fetchRecruiterCandidates,
+} from '@/services/api'
 import { Navbar } from '@/components/common/Navbar'
 import { Footer } from '@/components/common/Footer'
 import { Button } from '@/components/ui/button'
@@ -149,6 +153,19 @@ export function RecruiterDashboardPage() {
     setLoginEmail('')
     setLoginPassword('')
     toast({ type: 'info', title: 'Signed Out', description: 'Admin session closed.' })
+  }
+
+  const handleDeleteCandidate = async (applicationId: string, fullName: string) => {
+    await deleteCandidateRecord(applicationId)
+    setCandidates((prev) => prev.filter((c) => c.applicationId !== applicationId))
+    if (selectedCandidate?.applicationId === applicationId) {
+      setSelectedCandidate(null)
+    }
+    toast({
+      type: 'info',
+      title: 'Candidate Removed',
+      description: `${fullName} (${applicationId}) removed from dashboard.`,
+    })
   }
 
   const uniqueStates = useMemo(
@@ -745,6 +762,16 @@ export function RecruiterDashboardPage() {
                             >
                               <Eye className="h-3.5 w-3.5" />
                               Details
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive hover:text-destructive"
+                              onClick={() => handleDeleteCandidate(c.applicationId, c.fullName)}
+                              title="Remove Candidate"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
                             </Button>
                           </div>
                         </td>

@@ -402,3 +402,32 @@ export async function fetchRecruiterCandidates(): Promise<{
     source: 'demo',
   }
 }
+
+export async function deleteCandidateRecord(applicationId: string): Promise<void> {
+  try {
+    const existing = getLocalSubmissions()
+    const filtered = existing.filter((c) => c.applicationId !== applicationId)
+    localStorage.setItem(LOCAL_SUBMISSIONS_KEY, JSON.stringify(filtered))
+  } catch {
+    // Ignore storage error
+  }
+
+  if (isLiveBackendConfigured() && SCRIPT_URL) {
+    try {
+      const url = `${SCRIPT_URL}?action=deleteApplication&applicationId=${encodeURIComponent(
+        applicationId
+      )}&adminKey=${encodeURIComponent(RECRUITER_KEY)}`
+      await fetch(url)
+    } catch {
+      // Ignore network error if remote delete is unavailable
+    }
+  }
+}
+
+export function clearLocalCandidateRecords(): void {
+  try {
+    localStorage.removeItem(LOCAL_SUBMISSIONS_KEY)
+  } catch {
+    // Ignore
+  }
+}

@@ -118,6 +118,14 @@ function doGet(e) {
       return jsonResponse({ success: true, applications: list });
     }
 
+    if (action === 'deleteApplication') {
+      if (params.adminKey !== CONFIG.ADMIN_API_KEY) {
+        return jsonResponse({ success: false, message: 'Unauthorized recruiter key.' });
+      }
+      var removed = deleteApplicationById_(params.applicationId || '');
+      return jsonResponse({ success: true, removed: removed });
+    }
+
     return jsonResponse({
       success: true,
       service: 'TRUSTGRID.AI GET-G3 Recruitment API',
@@ -451,7 +459,29 @@ function getOrCreateFolder_(folderName) {
  * GOOGLE SHEETS PERSISTENCE & DASHBOARD QUERY
  * ========================================================================== */
 
+/**
+ * Run this once from the Apps Script editor to create & initialize all Sheet tabs
+ * ('Applications' and 'Detailed Responses') and authorize Sheets, Drive, and MailApp.
+ */
+function initializeAllTabs() {
+  var primary = getOrInitPrimarySheetOnly_();
+  var detailed = getOrInitDetailedSheet_();
+  // Ensure Drive & Mail scopes are also prompted during manual authorization
+  getOrCreateFolder_(CONFIG.PHOTO_FOLDER_NAME);
+  getOrCreateFolder_(CONFIG.RESUME_FOLDER_NAME);
+  return {
+    primarySheet: primary.getName(),
+    detailedSheet: detailed.getName(),
+  };
+}
+
 function getOrInitSheet_() {
+  var primary = getOrInitPrimarySheetOnly_();
+  getOrInitDetailedSheet_();
+  return primary;
+}
+
+function getOrInitPrimarySheetOnly_() {
   var ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
   var sheet = ss.getSheetByName(CONFIG.SHEET_NAME);
   if (!sheet) {
@@ -594,6 +624,22 @@ function appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeU
   ];
 
   detailedSheet.appendRow(detailedRow);
+}
+
+function deleteApplicationById_(applicationId) {
+  if (!applicationId) return false;
+  var removed = false;
+  var sheets = [getOrInitPrimarySheetOnly_(), getOrInitDetailedSheet_()];
+  sheets.forEach(function (sheet) {
+    var rows = sheet.getDataRange().getValues();
+    for (var i = rows.length - 1; i >= 1; i--) {
+      if (String(rows[i][0]) === String(applicationId)) {
+        sheet.deleteRow(i + 1);
+        removed = true;
+      }
+    }
+  });
+  return removed;
 }
 
 function getAllApplicationsForDashboard_() {
