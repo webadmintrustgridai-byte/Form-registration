@@ -1,0 +1,546 @@
+/**
+ * ============================================================================
+ * TRUSTGRID.AI - SDE/FDE Skill Acceleration Internship 2028 (GET-G3)
+ * Enterprise Recruitment Backend (Google Apps Script)
+ * ============================================================================
+ * Spreadsheet ID: 1AguWswYGhJuXUwJgoXwJh6LKqstP_TlS8vaHCNf3ubw
+ * Deploy as: Web App -> Execute as: Me -> Who has access: Anyone
+ */
+
+var CONFIG = {
+  SPREADSHEET_ID: '1AguWswYGhJuXUwJgoXwJh6LKqstP_TlS8vaHCNf3ubw',
+  SHEET_NAME: 'Applications',
+  PHOTO_FOLDER_NAME: 'TRUSTGRID_AI_2028_Photos',
+  RESUME_FOLDER_NAME: 'TRUSTGRID_AI_2028_Resumes',
+  PROGRAM_NAME: 'TRUSTGRID.AI SDE/FDE Skill Acceleration Internship 2028',
+  POSITION: 'College Graduate Engineering Trainee (GET) - G3',
+  ADMIN_API_KEY: 'TGAI-ADMIN-2028', // Match VITE_RECRUITER_ACCESS_KEY
+  MAX_PHOTO_BYTES: 5 * 1024 * 1024,
+  MAX_RESUME_BYTES: 10 * 1024 * 1024,
+  RATE_LIMIT_SECONDS: 20,
+};
+
+var HEADERS = [
+  'Application ID',
+  'Timestamp',
+  'Personal Details',
+  'Academic Details',
+  'Skills',
+  'Projects',
+  'Experience',
+  'Photo URL',
+  'Resume URL',
+  'Assessment & Declaration',
+  'Status',
+];
+
+/**
+ * HTTP GET handler: Health check & Recruiter Dashboard listing endpoint
+ */
+function doGet(e) {
+  try {
+    var params = (e && e.parameter) || {};
+    var action = params.action || 'health';
+
+    if (action === 'listApplications') {
+      if (params.adminKey !== CONFIG.ADMIN_API_KEY) {
+        return jsonResponse({ success: false, message: 'Unauthorized recruiter key.' });
+      }
+      var list = getAllApplicationsForDashboard_();
+      return jsonResponse({ success: true, applications: list });
+    }
+
+    return jsonResponse({
+      success: true,
+      service: 'TRUSTGRID.AI GET-G3 Recruitment API',
+      timestamp: new Date().toISOString(),
+    });
+  } catch (err) {
+    return jsonResponse({
+      success: false,
+      message: err && err.message ? err.message : 'Unexpected server error.',
+    });
+  }
+}
+
+/**
+ * HTTP POST handler: Candidate Application Submission
+ * Accepts Content-Type: text/plain or application/json
+ */
+function doPost(e) {
+  var lock = LockService.getScriptLock();
+  try {
+    if (!e || !e.postData || !e.postData.contents) {
+      return jsonResponse({ success: false, message: 'Empty request payload.' });
+    }
+
+    var body = JSON.parse(e.postData.contents);
+    var action = body.action || 'submitApplication';
+    if (action !== 'submitApplication') {
+      return jsonResponse({ success: false, message: 'Unsupported action.' });
+    }
+
+    var payload = body.payload;
+    if (!payload) {
+      return jsonResponse({ success: false, message: 'Missing application payload.' });
+    }
+
+    // 1. Honeypot anti-spam check
+    if (payload.websiteTrap && String(payload.websiteTrap).trim().length > 0) {
+      return jsonResponse({ success: false, message: 'Spam submission rejected.' });
+    }
+
+    // 2. Server-side validation
+    var validationError = validatePayload_(payload);
+    if (validationError) {
+      return jsonResponse({ success: false, message: validationError });
+    }
+
+    var email = String(payload.personalDetails.email).trim().toLowerCase();
+    var phone = normalizePhone_(payload.personalDetails.mobileNumber);
+
+    // 3. Rate limiting via ScriptCache
+    var cache = CacheService.getScriptCache();
+    var rateKey = 'rl_' + Utilities.base64EncodeWebSafe(email);
+    if (cache.get(rateKey)) {
+      return jsonResponse({
+        success: false,
+        message: 'Rate limit exceeded. Please wait before retrying.',
+      });
+    }
+    cache.put(rateKey, '1', CONFIG.RATE_LIMIT_SECONDS);
+
+    // 4. Acquire script lock for atomic duplicate check + ID generation + Sheet append
+    lock.waitLock(25000);
+
+    var sheet = getOrInitSheet_();
+    var existingRows = sheet.getDataRange().getValues();
+
+    var duplicateErr = checkDuplicates_(existingRows, email, phone);
+    if (duplicateErr) {
+      return jsonResponse({ success: false, message: duplicateErr });
+    }
+
+    // 5. Upload Photo & Resume to Google Drive
+    var photoUrl = uploadFileToDrive_(
+      payload.files.photo,
+      CONFIG.PHOTO_FOLDER_NAME,
+      'PHOTO_' + email.replace(/[^a-z0-9]/g, '_'),
+      ['image/jpeg', 'image/png', 'image/webp'],
+      CONFIG.MAX_PHOTO_BYTES,
+      'image'
+    );
+
+    var resumeUrl = uploadFileToDrive_(
+      payload.files.resume,
+      CONFIG.RESUME_FOLDER_NAME,
+      'RESUME_' + email.replace(/[^a-z0-9]/g, '_'),
+      ['application/pdf'],
+      CONFIG.MAX_RESUME_BYTES,
+      'pdf'
+    );
+
+    // 6. Generate collision-free Application ID: TGAI-GETG3-2028-XXXXX
+    var applicationId = generateUniqueId_(existingRows);
+    var timestamp = new Date().toISOString();
+
+    // 7. Sanitize & persist row in Google Sheet
+    var row = [
+      applicationId,
+      timestamp,
+      safeCell_(JSON.stringify(sanitizeObject_(payload.personalDetails))),
+      safeCell_(JSON.stringify(sanitizeObject_(payload.academicDetails))),
+      safeCell_(JSON.stringify(sanitizeObject_(payload.skills))),
+      safeCell_(JSON.stringify(sanitizeObject_(payload.projects))),
+      safeCell_(JSON.stringify(sanitizeObject_(payload.experience))),
+      photoUrl,
+      resumeUrl,
+      safeCell_(
+        JSON.stringify(
+          sanitizeObject_({
+            assessment: payload.assessment,
+            declaration: payload.declaration,
+          })
+        )
+      ),
+      'Submitted',
+    ];
+
+    sheet.appendRow(row);
+
+    // 8. Send HTML Confirmation Email
+    sendConfirmationEmail_({
+      to: email,
+      candidateName: escapeHtml_(payload.personalDetails.fullName),
+      applicationId: applicationId,
+      timestamp: timestamp,
+    });
+
+    return jsonResponse({
+      success: true,
+      applicationId: applicationId,
+      timestamp: timestamp,
+      photoUrl: photoUrl,
+      resumeUrl: resumeUrl,
+      message: 'Application submitted and confirmed.',
+    });
+  } catch (err) {
+    return jsonResponse({
+      success: false,
+      message: err && err.message ? err.message : 'Server processing error.',
+    });
+  } finally {
+    try {
+      lock.releaseLock();
+    } catch (ignore) {}
+  }
+}
+
+/* ============================================================================
+ * VALIDATION & SECURITY HELPERS
+ * ========================================================================== */
+
+function validatePayload_(payload) {
+  var p = payload.personalDetails || {};
+  var a = payload.academicDetails || {};
+  var s = payload.skills || {};
+  var projects = payload.projects || [];
+  var d = payload.declaration || {};
+  var files = payload.files || {};
+
+  var name = String(p.fullName || '').trim();
+  if (name.length < 3 || name.length > 80 || !/^[A-Za-z]+(?: [A-Za-z]+)*$/.test(name)) {
+    return 'Full Name must be 3–80 alphabetic characters.';
+  }
+
+  var dob = new Date(p.dateOfBirth);
+  if (isNaN(dob.getTime()) || calculateAge_(dob) < 18) {
+    return 'Candidate must be at least 18 years old.';
+  }
+
+  var email = String(p.email || '').trim();
+  if (!/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(email)) {
+    return 'Invalid RFC email address.';
+  }
+
+  var phone = normalizePhone_(p.mobileNumber || '');
+  if (!/^\d{10,15}$/.test(phone)) {
+    return 'Mobile number must be 10–15 digits.';
+  }
+
+  if (!/linkedin\.com/i.test(String(p.linkedinUrl || ''))) {
+    return 'Valid LinkedIn URL is required.';
+  }
+  if (!/github\.com/i.test(String(p.githubUrl || ''))) {
+    return 'Valid GitHub URL is required.';
+  }
+  if (p.portfolioUrl && !/^https:\/\//i.test(String(p.portfolioUrl))) {
+    return 'Portfolio URL must use HTTPS.';
+  }
+
+  var currentYear = new Date().getFullYear();
+  var ug = a.undergraduate || {};
+  if (Number(ug.passingYear) > currentYear) {
+    return 'Passing year cannot exceed current year (' + currentYear + ').';
+  }
+  if (Number(ug.cgpa) < 0 || Number(ug.cgpa) > 10) {
+    return 'Undergraduate CGPA must be between 0 and 10.';
+  }
+
+  var langs = s.programmingLanguages || [];
+  if (langs.length < 3) {
+    return 'At least 3 programming languages are required.';
+  }
+
+  var totalSkills =
+    langs.length +
+    (s.frontendSkills || []).length +
+    (s.backendSkills || []).length +
+    (s.databaseSkills || []).length +
+    (s.cloudSkills || []).length +
+    (s.devopsSkills || []).length +
+    (s.aiMlSkills || []).length;
+  if (totalSkills < 5) {
+    return 'At least 5 total technical skills are required.';
+  }
+
+  if (!Array.isArray(projects) || projects.length < 1) {
+    return 'At least 1 project is required.';
+  }
+  for (var i = 0; i < projects.length; i++) {
+    if (String(projects[i].description || '').trim().length < 100) {
+      return 'Each project description must be at least 100 characters.';
+    }
+  }
+
+  if (d.declarationAccepted !== true || !String(d.digitalSignature || '').trim()) {
+    return 'Declaration acceptance and digital signature are mandatory.';
+  }
+
+  if (!files.photo || !files.photo.base64) {
+    return 'Candidate photo upload is required.';
+  }
+  if (!files.resume || !files.resume.base64) {
+    return 'Candidate PDF resume upload is required.';
+  }
+
+  return null;
+}
+
+function checkDuplicates_(rows, email, phone) {
+  for (var i = 1; i < rows.length; i++) {
+    var personalJson = rows[i][2];
+    if (!personalJson) continue;
+    try {
+      var clean = String(personalJson).replace(/^'/, '');
+      var parsed = JSON.parse(clean);
+      if (parsed.email && String(parsed.email).toLowerCase() === email) {
+        return 'Duplicate submission blocked: email address already registered.';
+      }
+      if (parsed.mobileNumber && normalizePhone_(parsed.mobileNumber) === phone) {
+        return 'Duplicate submission blocked: mobile number already registered.';
+      }
+    } catch (ignore) {}
+  }
+  return null;
+}
+
+function generateUniqueId_(rows) {
+  var existing = {};
+  for (var i = 1; i < rows.length; i++) {
+    existing[String(rows[i][0])] = true;
+  }
+  for (var attempt = 0; attempt < 30; attempt++) {
+    var code = Math.floor(10000 + Math.random() * 90000);
+    var id = 'TGAI-GETG3-2028-' + code;
+    if (!existing[id]) return id;
+  }
+  return 'TGAI-GETG3-2028-' + String(Date.now()).slice(-5);
+}
+
+/* ============================================================================
+ * GOOGLE DRIVE FILE STORAGE
+ * ========================================================================== */
+
+function uploadFileToDrive_(fileObj, folderName, prefix, allowedMimes, maxBytes, kind) {
+  if (allowedMimes.indexOf(fileObj.mimeType) === -1) {
+    throw new Error('Disallowed file MIME type: ' + fileObj.mimeType);
+  }
+
+  var bytes = Utilities.base64Decode(fileObj.base64);
+  if (bytes.length > maxBytes) {
+    throw new Error('Uploaded file exceeds maximum allowed size.');
+  }
+
+  // Magic-byte signature verification
+  if (kind === 'pdf') {
+    var header = String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]);
+    if (header !== '%PDF') {
+      throw new Error('Invalid PDF file signature.');
+    }
+  }
+
+  var folder = getOrCreateFolder_(folderName);
+  var ext = fileObj.fileName.indexOf('.') !== -1 ? fileObj.fileName.split('.').pop() : kind;
+  var safeFileName = prefix + '_' + Date.now() + '.' + ext.replace(/[^a-zA-Z0-9]/g, '');
+  var blob = Utilities.newBlob(bytes, fileObj.mimeType, safeFileName);
+  var driveFile = folder.createFile(blob);
+
+  // Set view access for ATS recruiters
+  driveFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+
+  return 'https://drive.google.com/file/d/' + driveFile.getId() + '/preview';
+}
+
+function getOrCreateFolder_(folderName) {
+  var folders = DriveApp.getFoldersByName(folderName);
+  if (folders.hasNext()) {
+    return folders.next();
+  }
+  return DriveApp.createFolder(folderName);
+}
+
+/* ============================================================================
+ * GOOGLE SHEETS PERSISTENCE & DASHBOARD QUERY
+ * ========================================================================== */
+
+function getOrInitSheet_() {
+  var ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  var sheet = ss.getSheetByName(CONFIG.SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(CONFIG.SHEET_NAME);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(HEADERS);
+    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function getAllApplicationsForDashboard_() {
+  var sheet = getOrInitSheet_();
+  var rows = sheet.getDataRange().getValues();
+  var results = [];
+
+  for (var i = rows.length - 1; i >= 1; i--) {
+    var r = rows[i];
+    try {
+      var personal = JSON.parse(String(r[2]).replace(/^'/, ''));
+      var academic = JSON.parse(String(r[3]).replace(/^'/, ''));
+      var skills = JSON.parse(String(r[4]).replace(/^'/, ''));
+      var projects = JSON.parse(String(r[5]).replace(/^'/, ''));
+      var exp = JSON.parse(String(r[6]).replace(/^'/, ''));
+      var meta = r[9] ? JSON.parse(String(r[9]).replace(/^'/, '')) : {};
+      var assessment = meta.assessment || {};
+
+      var allSkills = [].concat(
+        skills.programmingLanguages || [],
+        skills.frontendSkills || [],
+        skills.backendSkills || [],
+        skills.databaseSkills || [],
+        skills.cloudSkills || [],
+        skills.devopsSkills || [],
+        skills.aiMlSkills || []
+      );
+
+      results.push({
+        applicationId: String(r[0]),
+        timestamp: String(r[1]),
+        fullName: personal.fullName || '',
+        email: personal.email || '',
+        mobileNumber: personal.mobileNumber || '',
+        gender: personal.gender || '',
+        city: personal.city || '',
+        state: personal.state || '',
+        country: personal.country || '',
+        linkedinUrl: personal.linkedinUrl || '',
+        githubUrl: personal.githubUrl || '',
+        collegeName: (academic.undergraduate && academic.undergraduate.collegeName) || '',
+        degree: (academic.undergraduate && academic.undergraduate.degree) || '',
+        branch: (academic.undergraduate && academic.undergraduate.branch) || '',
+        cgpa: Number((academic.undergraduate && academic.undergraduate.cgpa) || 0),
+        passingYear: Number((academic.undergraduate && academic.undergraduate.passingYear) || 0),
+        programmingLanguages: skills.programmingLanguages || [],
+        allSkills: allSkills,
+        projectsCount: projects.length || 0,
+        projects: projects || [],
+        internshipsCount: (exp.internships && exp.internships.length) || 0,
+        internships: exp.internships || [],
+        workExperiences: exp.workExperiences || [],
+        problemSolvingRating: assessment.problemSolvingRating || 'Intermediate',
+        preferredDomain: assessment.preferredDomain || 'Full Stack Engineering',
+        preferredWorkMode: assessment.preferredWorkMode || 'Hybrid',
+        availableJoiningDate: assessment.availableJoiningDate || '',
+        photoUrl: String(r[7] || ''),
+        resumeUrl: String(r[8] || ''),
+        status: String(r[10] || 'Submitted'),
+      });
+    } catch (ignore) {}
+  }
+
+  return results;
+}
+
+/* ============================================================================
+ * CONFIRMATION EMAIL AUTOMATION
+ * ========================================================================== */
+
+function sendConfirmationEmail_(info) {
+  var subject =
+    'Application Confirmed: ' + info.applicationId + ' | ' + CONFIG.PROGRAM_NAME;
+
+  var htmlBody =
+    '<div style="font-family:Inter,Arial,sans-serif;background:#0F172A;padding:32px;color:#F8FAFC;">' +
+    '<div style="max-width:600px;margin:0 auto;background:#1E293B;border:1px solid #334155;border-radius:16px;overflow:hidden;">' +
+    '<div style="background:linear-gradient(135deg,#2563EB,#06B6D4);padding:24px 28px;">' +
+    '<h1 style="margin:0;font-size:20px;color:#FFFFFF;letter-spacing:0.5px;">TRUSTGRID.AI</h1>' +
+    '<p style="margin:6px 0 0;font-size:13px;color:#E0F2FE;">' + CONFIG.PROGRAM_NAME + '</p>' +
+    '</div>' +
+    '<div style="padding:28px;">' +
+    '<p style="margin:0 0 12px;font-size:16px;">Dear <strong>' + info.candidateName + '</strong>,</p>' +
+    '<p style="margin:0 0 20px;font-size:14px;color:#CBD5E1;line-height:1.6;">' +
+    'Thank you for applying for the <strong>' + CONFIG.POSITION + '</strong> role under the ' +
+    '<strong>' + CONFIG.PROGRAM_NAME + '</strong>. Your application and documents have been securely verified and recorded.' +
+    '</p>' +
+    '<div style="background:#0F172A;border:1px solid #334155;border-radius:12px;padding:18px;margin-bottom:22px;">' +
+    '<table style="width:100%;border-collapse:collapse;font-size:13px;">' +
+    '<tr><td style="padding:6px 0;color:#94A3B8;">Application ID</td><td style="padding:6px 0;color:#3B82F6;font-weight:700;text-align:right;">' + info.applicationId + '</td></tr>' +
+    '<tr><td style="padding:6px 0;color:#94A3B8;">Program</td><td style="padding:6px 0;color:#F8FAFC;text-align:right;">' + CONFIG.PROGRAM_NAME + '</td></tr>' +
+    '<tr><td style="padding:6px 0;color:#94A3B8;">Position</td><td style="padding:6px 0;color:#F8FAFC;text-align:right;">' + CONFIG.POSITION + '</td></tr>' +
+    '<tr><td style="padding:6px 0;color:#94A3B8;">Timestamp (UTC)</td><td style="padding:6px 0;color:#10B981;text-align:right;">' + info.timestamp + '</td></tr>' +
+    '</table>' +
+    '</div>' +
+    '<p style="margin:0;font-size:13px;color:#94A3B8;line-height:1.5;">' +
+    'Shortlisted candidates will receive technical assessment invitations via email. Please retain your Application ID for all future correspondence.' +
+    '</p>' +
+    '</div>' +
+    '<div style="padding:16px 28px;background:#0F172A;border-top:1px solid #334155;font-size:12px;color:#64748B;text-align:center;">' +
+    'TRUSTGRID.AI Talent Engineering • Automated Recruitment Confirmation' +
+    '</div>' +
+    '</div>' +
+    '</div>';
+
+  MailApp.sendEmail({
+    to: info.to,
+    subject: subject,
+    htmlBody: htmlBody,
+  });
+}
+
+/* ============================================================================
+ * UTILITY FUNCTIONS
+ * ========================================================================== */
+
+function jsonResponse(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(
+    ContentService.MimeType.JSON
+  );
+}
+
+function normalizePhone_(phone) {
+  return String(phone || '').replace(/[^\d]/g, '');
+}
+
+function calculateAge_(dob) {
+  var today = new Date();
+  var age = today.getFullYear() - dob.getFullYear();
+  var m = today.getMonth() - dob.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
+    age--;
+  }
+  return age;
+}
+
+function escapeHtml_(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeCell_(str) {
+  var s = String(str || '');
+  // Prevent Google Sheets formula injection
+  if (/^[=+\-@]/.test(s)) {
+    return "'" + s;
+  }
+  return s;
+}
+
+function sanitizeObject_(val) {
+  if (typeof val === 'string') return escapeHtml_(val);
+  if (Array.isArray(val)) return val.map(sanitizeObject_);
+  if (val && typeof val === 'object') {
+    var out = {};
+    for (var k in val) {
+      if (Object.prototype.hasOwnProperty.call(val, k)) {
+        out[k] = sanitizeObject_(val[k]);
+      }
+    }
+    return out;
+  }
+  return val;
+}
