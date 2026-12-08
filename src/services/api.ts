@@ -10,7 +10,8 @@ const SCRIPT_URL = import.meta.env.VITE_GOOGLE_SCRIPT_URL as string | undefined
 const RECRUITER_KEY =
   (import.meta.env.VITE_RECRUITER_ACCESS_KEY as string | undefined) || 'TGAI-ADMIN-2028'
 
-const LOCAL_SUBMISSIONS_KEY = 'trustgrid_local_submissions_v1'
+const LOCAL_SUBMISSIONS_KEY = 'trustgrid_local_submissions_v2'
+const LEGACY_SUBMISSIONS_KEY = 'trustgrid_local_submissions_v1'
 const RATE_LIMIT_KEY = 'trustgrid_last_submit_ts_v1'
 const RATE_LIMIT_WINDOW_MS = 15_000
 
@@ -18,6 +19,8 @@ const SEEDED_DEMO_CANDIDATES: RecruiterCandidateRecord[] = []
 
 function getLocalSubmissions(): RecruiterCandidateRecord[] {
   try {
+    // Purge legacy cached candidates registered prior to admin reset
+    localStorage.removeItem(LEGACY_SUBMISSIONS_KEY)
     const raw = localStorage.getItem(LOCAL_SUBMISSIONS_KEY)
     if (!raw) return []
     const parsed = JSON.parse(raw)
@@ -403,31 +406,45 @@ export async function fetchRecruiterCandidates(): Promise<{
   }
 }
 
-export async function deleteCandidateRecord(applicationId: string): Promise<void> {
-  try {
-    const existing = getLocalSubmissions()
-    const filtered = existing.filter((c) => c.applicationId !== applicationId)
-    localStorage.setItem(LOCAL_SUBMISSIONS_KEY, JSON.stringify(filtered))
-  } catch {
-    // Ignore storage error
-  }
+export async function deleteRecruiterCandidate(applicationId: string): Promise<void> {
+  const existing = getLocalSubmissions().filter(
+    (c) => c.applicationId !== applicationId
+  )
+  localStorage.setItem(LOCAL_SUBMISSIONS_KEY, JSON.stringify(existing))
 
   if (isLiveBackendConfigured() && SCRIPT_URL) {
     try {
-      const url = `${SCRIPT_URL}?action=deleteApplication&applicationId=${encodeURIComponent(
-        applicationId
-      )}&adminKey=${encodeURIComponent(RECRUITER_KEY)}`
-      await fetch(url)
+      await fetch(SCRIPT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'deleteApplication',
+          adminKey: RECRUITER_KEY,
+          applicationId,
+        }),
+      })
     } catch {
-      // Ignore network error if remote delete is unavailable
+      // Ignore network errors on optional remote delete
     }
   }
 }
 
-export function clearLocalCandidateRecords(): void {
-  try {
-    localStorage.removeItem(LOCAL_SUBMISSIONS_KEY)
-  } catch {
-    // Ignore
+export async function clearAllRecruiterCandidates(): Promise<void> {
+  localStorage.removeItem(LEGACY_SUBMISSIONS_KEY)
+  localStorage.removeItem(LOCAL_SUBMISSIONS_KEY)
+
+  if (isLiveBackendConfigured() && SCRIPT_URL) {
+    try {
+      await fetch(SCRIPT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({
+          action: 'clearAllApplications',
+          adminKey: RECRUITER_KEY,
+        }),
+      })
+    } catch {
+      // Ignore network errors on optional remote clear
+    }
   }
 }

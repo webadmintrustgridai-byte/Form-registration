@@ -36,7 +36,8 @@ import { RecruiterCandidateRecord } from '@/types/application'
 import { PREFERRED_DOMAINS, WORK_MODES } from '@/lib/constants'
 import { formatDateReadable } from '@/lib/utils'
 import {
-  deleteCandidateRecord,
+  clearAllRecruiterCandidates,
+  deleteRecruiterCandidate,
   fetchRecruiterCandidates,
 } from '@/services/api'
 import { Navbar } from '@/components/common/Navbar'
@@ -96,6 +97,7 @@ export function RecruiterDashboardPage() {
     name: string
     url: string
   } | null>(null)
+  const [showClearConfirm, setShowClearConfirm] = useState(false)
 
   useEffect(() => {
     if (!isAuthenticated) return
@@ -155,8 +157,8 @@ export function RecruiterDashboardPage() {
     toast({ type: 'info', title: 'Signed Out', description: 'Admin session closed.' })
   }
 
-  const handleDeleteCandidate = async (applicationId: string, fullName: string) => {
-    await deleteCandidateRecord(applicationId)
+  const handleDeleteCandidate = async (applicationId: string, name: string) => {
+    await deleteRecruiterCandidate(applicationId)
     setCandidates((prev) => prev.filter((c) => c.applicationId !== applicationId))
     if (selectedCandidate?.applicationId === applicationId) {
       setSelectedCandidate(null)
@@ -164,7 +166,19 @@ export function RecruiterDashboardPage() {
     toast({
       type: 'info',
       title: 'Candidate Removed',
-      description: `${fullName} (${applicationId}) removed from dashboard.`,
+      description: `${name} (${applicationId}) removed from admin view.`,
+    })
+  }
+
+  const handleClearAllCandidates = async () => {
+    await clearAllRecruiterCandidates()
+    setCandidates([])
+    setSelectedCandidate(null)
+    setShowClearConfirm(false)
+    toast({
+      type: 'info',
+      title: 'All Candidates Cleared',
+      description: 'Admin candidate list has been cleared.',
     })
   }
 
@@ -412,6 +426,16 @@ export function RecruiterDashboardPage() {
               >
                 <FileSpreadsheet className="h-4 w-4" />
                 Export Excel (.xlsx)
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="text-destructive hover:text-destructive"
+                onClick={() => setShowClearConfirm(true)}
+                disabled={candidates.length === 0}
+              >
+                <Trash2 className="h-4 w-4" />
+                Clear All
               </Button>
               <Button
                 type="button"
@@ -951,6 +975,27 @@ export function RecruiterDashboardPage() {
               />
             </>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Clear All Confirmation Modal */}
+      <Dialog open={showClearConfirm} onOpenChange={setShowClearConfirm}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Remove all registered candidates?</DialogTitle>
+            <DialogDescription>
+              This will clear all candidate entries from the Admin Dashboard and, if connected, from
+              your Google Sheet tabs.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setShowClearConfirm(false)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={handleClearAllCandidates}>
+              Clear All Candidates
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

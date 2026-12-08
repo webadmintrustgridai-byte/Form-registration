@@ -11,6 +11,7 @@ var CONFIG = {
   SPREADSHEET_ID: '1AguWswYGhJuXUwJgoXwJh6LKqstP_TlS8vaHCNf3ubw',
   SHEET_NAME: 'Applications',
   DETAILED_SHEET_NAME: 'Detailed Responses',
+  SUMMARY_SHEET_NAME: 'Summary & Analytics',
   ADMIN_NOTIFICATION_EMAIL: 'poojasri.trustgrid@gmail.com',
   PHOTO_FOLDER_NAME: 'TRUSTGRID_AI_2028_Photos',
   RESUME_FOLDER_NAME: 'TRUSTGRID_AI_2028_Resumes',
@@ -118,14 +119,6 @@ function doGet(e) {
       return jsonResponse({ success: true, applications: list });
     }
 
-    if (action === 'deleteApplication') {
-      if (params.adminKey !== CONFIG.ADMIN_API_KEY) {
-        return jsonResponse({ success: false, message: 'Unauthorized recruiter key.' });
-      }
-      var removed = deleteApplicationById_(params.applicationId || '');
-      return jsonResponse({ success: true, removed: removed });
-    }
-
     return jsonResponse({
       success: true,
       service: 'TRUSTGRID.AI GET-G3 Recruitment API',
@@ -152,6 +145,23 @@ function doPost(e) {
 
     var body = JSON.parse(e.postData.contents);
     var action = body.action || 'submitApplication';
+
+    if (action === 'deleteApplication') {
+      if (body.adminKey !== CONFIG.ADMIN_API_KEY) {
+        return jsonResponse({ success: false, message: 'Unauthorized admin key.' });
+      }
+      var deleted = deleteApplicationById_(body.applicationId);
+      return jsonResponse({ success: true, deleted: deleted });
+    }
+
+    if (action === 'clearAllApplications') {
+      if (body.adminKey !== CONFIG.ADMIN_API_KEY) {
+        return jsonResponse({ success: false, message: 'Unauthorized admin key.' });
+      }
+      clearAllApplicationRows_();
+      return jsonResponse({ success: true, message: 'All candidate rows cleared.' });
+    }
+
     if (action !== 'submitApplication') {
       return jsonResponse({ success: false, message: 'Unsupported action.' });
     }
@@ -460,28 +470,24 @@ function getOrCreateFolder_(folderName) {
  * ========================================================================== */
 
 /**
- * Run this once from the Apps Script editor to create & initialize all Sheet tabs
- * ('Applications' and 'Detailed Responses') and authorize Sheets, Drive, and MailApp.
+ * Run this function manually once in Apps Script Editor to initialize ALL tabs
+ * ('Applications', 'Detailed Responses', 'Summary & Analytics') and Drive folders.
  */
-function initializeAllTabs() {
-  var primary = getOrInitPrimarySheetOnly_();
-  var detailed = getOrInitDetailedSheet_();
-  // Ensure Drive & Mail scopes are also prompted during manual authorization
+function initAllTabs() {
+  var appSheet = getOrInitSheet_();
+  var detailedSheet = getOrInitDetailedSheet_();
+  var summarySheet = getOrInitSummarySheet_();
   getOrCreateFolder_(CONFIG.PHOTO_FOLDER_NAME);
   getOrCreateFolder_(CONFIG.RESUME_FOLDER_NAME);
+
   return {
-    primarySheet: primary.getName(),
-    detailedSheet: detailed.getName(),
+    applicationsTab: appSheet.getName(),
+    detailedTab: detailedSheet.getName(),
+    summaryTab: summarySheet.getName(),
   };
 }
 
 function getOrInitSheet_() {
-  var primary = getOrInitPrimarySheetOnly_();
-  getOrInitDetailedSheet_();
-  return primary;
-}
-
-function getOrInitPrimarySheetOnly_() {
   var ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
   var sheet = ss.getSheetByName(CONFIG.SHEET_NAME);
   if (!sheet) {
@@ -489,9 +495,15 @@ function getOrInitPrimarySheetOnly_() {
   }
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(HEADERS);
-    sheet.getRange(1, 1, 1, HEADERS.length).setFontWeight('bold');
+    sheet.getRange(1, 1, 1, HEADERS.length)
+      .setFontWeight('bold')
+      .setBackground('#0F172A')
+      .setFontColor('#FFFFFF');
     sheet.setFrozenRows(1);
   }
+  // Also ensure Detailed Responses & Summary tabs exist whenever Applications is initialized
+  getOrInitDetailedSheet_();
+  getOrInitSummarySheet_();
   return sheet;
 }
 
@@ -503,10 +515,66 @@ function getOrInitDetailedSheet_() {
   }
   if (sheet.getLastRow() === 0) {
     sheet.appendRow(DETAILED_HEADERS);
-    sheet.getRange(1, 1, 1, DETAILED_HEADERS.length).setFontWeight('bold');
+    sheet.getRange(1, 1, 1, DETAILED_HEADERS.length)
+      .setFontWeight('bold')
+      .setBackground('#0F172A')
+      .setFontColor('#FFFFFF');
     sheet.setFrozenRows(1);
   }
   return sheet;
+}
+
+function getOrInitSummarySheet_() {
+  var ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  var sheet = ss.getSheetByName(CONFIG.SUMMARY_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(CONFIG.SUMMARY_SHEET_NAME);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange('A1:B1')
+      .setValues([['TRUSTGRID.AI GET-G3 Metrics', 'Value']])
+      .setFontWeight('bold')
+      .setBackground('#2563EB')
+      .setFontColor('#FFFFFF');
+    sheet.getRange('A2:B5').setValues([
+      ['Total Applications', "=MAX(0, COUNTA('Detailed Responses'!A2:A))"],
+      ['Submitted Status Count', "=COUNTIF('Detailed Responses'!BK2:BK, \"Submitted\")"],
+      ['Unique Colleges', "=IF(COUNTA('Detailed Responses'!Z2:Z)=0, 0, COUNTA(UNIQUE('Detailed Responses'!Z2:Z)))"],
+      ['Last Updated', '=NOW()'],
+    ]);
+    sheet.getRange('A2:A5').setFontWeight('bold');
+    sheet.autoResizeColumns(1, 2);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function deleteApplicationById_(applicationId) {
+  if (!applicationId) return false;
+  var removed = false;
+  var tabs = [getOrInitSheet_(), getOrInitDetailedSheet_()];
+  for (var t = 0; t < tabs.length; t++) {
+    var sh = tabs[t];
+    var data = sh.getDataRange().getValues();
+    for (var r = data.length - 1; r >= 1; r--) {
+      if (String(data[r][0]) === String(applicationId)) {
+        sh.deleteRow(r + 1);
+        removed = true;
+      }
+    }
+  }
+  return removed;
+}
+
+function clearAllApplicationRows_() {
+  var tabs = [getOrInitSheet_(), getOrInitDetailedSheet_()];
+  for (var t = 0; t < tabs.length; t++) {
+    var sh = tabs[t];
+    var lastRow = sh.getLastRow();
+    if (lastRow > 1) {
+      sh.deleteRows(2, lastRow - 1);
+    }
+  }
 }
 
 function appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeUrl) {
@@ -624,22 +692,6 @@ function appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeU
   ];
 
   detailedSheet.appendRow(detailedRow);
-}
-
-function deleteApplicationById_(applicationId) {
-  if (!applicationId) return false;
-  var removed = false;
-  var sheets = [getOrInitPrimarySheetOnly_(), getOrInitDetailedSheet_()];
-  sheets.forEach(function (sheet) {
-    var rows = sheet.getDataRange().getValues();
-    for (var i = rows.length - 1; i >= 1; i--) {
-      if (String(rows[i][0]) === String(applicationId)) {
-        sheet.deleteRow(i + 1);
-        removed = true;
-      }
-    }
-  });
-  return removed;
 }
 
 function getAllApplicationsForDashboard_() {
