@@ -10,6 +10,8 @@
 var CONFIG = {
   SPREADSHEET_ID: '1AguWswYGhJuXUwJgoXwJh6LKqstP_TlS8vaHCNf3ubw',
   SHEET_NAME: 'Applications',
+  DETAILED_SHEET_NAME: 'Detailed Responses',
+  ADMIN_NOTIFICATION_EMAIL: 'poojasri.trustgrid@gmail.com',
   PHOTO_FOLDER_NAME: 'TRUSTGRID_AI_2028_Photos',
   RESUME_FOLDER_NAME: 'TRUSTGRID_AI_2028_Resumes',
   PROGRAM_NAME: 'TRUSTGRID.AI SDE/FDE Skill Acceleration Internship 2028',
@@ -19,6 +21,72 @@ var CONFIG = {
   MAX_RESUME_BYTES: 10 * 1024 * 1024,
   RATE_LIMIT_SECONDS: 20,
 };
+
+var DETAILED_HEADERS = [
+  'Application ID',
+  'Timestamp',
+  'Full Name',
+  'Gender',
+  'Date of Birth',
+  'Email Address',
+  'Mobile Number',
+  'Alternate Mobile',
+  'Current Address',
+  'Permanent Address',
+  'City',
+  'State',
+  'Country',
+  'Pincode',
+  'LinkedIn URL',
+  'GitHub URL',
+  'Portfolio URL',
+  '10th School Name',
+  '10th Board',
+  '10th Passing Year',
+  '10th Score',
+  '12th/Diploma Institution',
+  '12th Board',
+  '12th Passing Year',
+  '12th Score',
+  'UG College Name',
+  'UG University',
+  'UG Degree',
+  'UG Branch',
+  'UG CGPA',
+  'UG Passing Year',
+  'PG College Name',
+  'PG University',
+  'PG Degree',
+  'PG Branch',
+  'PG CGPA',
+  'PG Passing Year',
+  'Current Backlogs',
+  'History of Backlogs',
+  'Academic Gap',
+  'Programming Languages',
+  'Frontend Skills',
+  'Backend Skills',
+  'Database Skills',
+  'Cloud Skills',
+  'DevOps Skills',
+  'AI/ML Skills',
+  'Typed Custom Skills',
+  'Frameworks Known',
+  'Open Source Contributions',
+  'Certifications',
+  'LeetCode URL',
+  'HackerRank URL',
+  'CodeChef URL',
+  'Codeforces URL',
+  'Projects',
+  'Internships',
+  'Work Experience',
+  'Digital Signature',
+  'Submission Date',
+  'Photo URL',
+  'Resume URL',
+  'Status',
+];
 
 var HEADERS = [
   'Application ID',
@@ -122,7 +190,7 @@ function doPost(e) {
     }
 
     // 5. Upload Photo & Resume to Google Drive
-    var photoUrl = uploadFileToDrive_(
+    var photoUpload = uploadFileToDrive_(
       payload.files.photo,
       CONFIG.PHOTO_FOLDER_NAME,
       'PHOTO_' + email.replace(/[^a-z0-9]/g, '_'),
@@ -130,8 +198,9 @@ function doPost(e) {
       CONFIG.MAX_PHOTO_BYTES,
       'image'
     );
+    var photoUrl = photoUpload.url;
 
-    var resumeUrl = uploadFileToDrive_(
+    var resumeUpload = uploadFileToDrive_(
       payload.files.resume,
       CONFIG.RESUME_FOLDER_NAME,
       'RESUME_' + email.replace(/[^a-z0-9]/g, '_'),
@@ -139,12 +208,13 @@ function doPost(e) {
       CONFIG.MAX_RESUME_BYTES,
       'pdf'
     );
+    var resumeUrl = resumeUpload.url;
 
     // 6. Generate collision-free Application ID: TGAI-GETG3-2028-XXXXX
     var applicationId = generateUniqueId_(existingRows);
     var timestamp = new Date().toISOString();
 
-    // 7. Sanitize & persist row in Google Sheet
+    // 7. Sanitize & persist row in primary Applications tab
     var row = [
       applicationId,
       timestamp,
@@ -168,13 +238,26 @@ function doPost(e) {
 
     sheet.appendRow(row);
 
-    // 8. Send HTML Confirmation Email
+    // 7b. Persist every individual field in separate 'Detailed Responses' tab
+    appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeUrl);
+
+    // 8. Send HTML Confirmation Email to Candidate
     sendConfirmationEmail_({
       to: email,
       candidateName: escapeHtml_(payload.personalDetails.fullName),
       applicationId: applicationId,
       timestamp: timestamp,
     });
+
+    // 9. Send Full Registration Details + Attached Resume to Admin
+    sendAdminNotificationEmail_(
+      applicationId,
+      timestamp,
+      payload,
+      photoUrl,
+      resumeUrl,
+      resumeUpload.blob
+    );
 
     return jsonResponse({
       success: true,
@@ -350,7 +433,10 @@ function uploadFileToDrive_(fileObj, folderName, prefix, allowedMimes, maxBytes,
   // Set view access for ATS recruiters
   driveFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
 
-  return 'https://drive.google.com/file/d/' + driveFile.getId() + '/preview';
+  return {
+    url: 'https://drive.google.com/file/d/' + driveFile.getId() + '/preview',
+    blob: blob,
+  };
 }
 
 function getOrCreateFolder_(folderName) {
@@ -377,6 +463,137 @@ function getOrInitSheet_() {
     sheet.setFrozenRows(1);
   }
   return sheet;
+}
+
+function getOrInitDetailedSheet_() {
+  var ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  var sheet = ss.getSheetByName(CONFIG.DETAILED_SHEET_NAME);
+  if (!sheet) {
+    sheet = ss.insertSheet(CONFIG.DETAILED_SHEET_NAME);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(DETAILED_HEADERS);
+    sheet.getRange(1, 1, 1, DETAILED_HEADERS.length).setFontWeight('bold');
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+function appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeUrl) {
+  var detailedSheet = getOrInitDetailedSheet_();
+  var p = payload.personalDetails || {};
+  var a = payload.academicDetails || {};
+  var tenth = a.tenth || {};
+  var twelfth = a.twelfth || {};
+  var ug = a.undergraduate || {};
+  var pg = a.postgraduate || {};
+  var s = payload.skills || {};
+  var coding = s.codingProfiles || {};
+  var projects = payload.projects || [];
+  var exp = payload.experience || {};
+  var decl = payload.declaration || {};
+
+  var projectsSummary = projects
+    .map(function (pr, idx) {
+      return (
+        (idx + 1) +
+        '. ' +
+        (pr.title || '') +
+        ' [' +
+        (pr.techStack || '') +
+        '] (' +
+        (pr.duration || '') +
+        ' - ' +
+        (pr.role || '') +
+        ') | GitHub: ' +
+        (pr.githubUrl || 'N/A') +
+        ' | Live: ' +
+        (pr.liveUrl || 'N/A') +
+        ' | Desc: ' +
+        (pr.description || '')
+      );
+    })
+    .join('\n\n');
+
+  var internshipsSummary = (exp.internships || [])
+    .map(function (i, idx) {
+      return (idx + 1) + '. ' + i.companyName + ' - ' + i.role + ' (' + i.duration + ')';
+    })
+    .join('\n');
+
+  var workSummary = (exp.workExperiences || [])
+    .map(function (w, idx) {
+      return (idx + 1) + '. ' + w.companyName + ' - ' + w.designation + ' (' + w.duration + ')';
+    })
+    .join('\n');
+
+  var detailedRow = [
+    applicationId,
+    timestamp,
+    safeCell_(p.fullName || ''),
+    safeCell_(p.gender || ''),
+    safeCell_(p.dateOfBirth || ''),
+    safeCell_(p.email || ''),
+    safeCell_(p.mobileNumber || ''),
+    safeCell_(p.alternateMobileNumber || ''),
+    safeCell_(p.currentAddress || ''),
+    safeCell_(p.permanentAddress || ''),
+    safeCell_(p.city || ''),
+    safeCell_(p.state || ''),
+    safeCell_(p.country || ''),
+    safeCell_(p.pincode || ''),
+    safeCell_(p.linkedinUrl || ''),
+    safeCell_(p.githubUrl || ''),
+    safeCell_(p.portfolioUrl || ''),
+    safeCell_(tenth.schoolName || ''),
+    safeCell_(tenth.board || ''),
+    tenth.passingYear || '',
+    tenth.score !== undefined ? tenth.score + ' (' + (tenth.scoreType || '') + ')' : '',
+    safeCell_(twelfth.institutionName || ''),
+    safeCell_(twelfth.board || ''),
+    twelfth.passingYear || '',
+    twelfth.score !== undefined ? twelfth.score + ' (' + (twelfth.scoreType || '') + ')' : '',
+    safeCell_(ug.collegeName || ''),
+    safeCell_(ug.university || ''),
+    safeCell_(ug.degree || ''),
+    safeCell_(ug.branch || ''),
+    ug.cgpa !== undefined ? ug.cgpa : '',
+    ug.passingYear || '',
+    safeCell_(pg.collegeName || ''),
+    safeCell_(pg.university || ''),
+    safeCell_(pg.degree || ''),
+    safeCell_(pg.branch || ''),
+    pg.cgpa !== undefined && pg.cgpa !== null ? pg.cgpa : '',
+    pg.passingYear || '',
+    a.currentBacklogs !== undefined ? a.currentBacklogs : 0,
+    safeCell_(a.historyOfBacklogs || 'No'),
+    safeCell_(a.academicGap || 'No'),
+    safeCell_((s.programmingLanguages || []).join(', ')),
+    safeCell_((s.frontendSkills || []).join(', ')),
+    safeCell_((s.backendSkills || []).join(', ')),
+    safeCell_((s.databaseSkills || []).join(', ')),
+    safeCell_((s.cloudSkills || []).join(', ')),
+    safeCell_((s.devopsSkills || []).join(', ')),
+    safeCell_((s.aiMlSkills || []).join(', ')),
+    safeCell_((s.customSkills || []).join(', ')),
+    safeCell_(s.frameworksKnown || ''),
+    safeCell_(s.openSourceContributions || ''),
+    safeCell_(s.certifications || ''),
+    safeCell_(coding.leetcodeUrl || ''),
+    safeCell_(coding.hackerrankUrl || ''),
+    safeCell_(coding.codechefUrl || ''),
+    safeCell_(coding.codeforcesUrl || ''),
+    safeCell_(projectsSummary),
+    safeCell_(internshipsSummary),
+    safeCell_(workSummary),
+    safeCell_(decl.digitalSignature || ''),
+    safeCell_(decl.submissionDate || ''),
+    photoUrl,
+    resumeUrl,
+    'Submitted',
+  ];
+
+  detailedSheet.appendRow(detailedRow);
 }
 
 function getAllApplicationsForDashboard_() {
@@ -499,6 +716,96 @@ function sendConfirmationEmail_(info) {
     htmlBody: htmlBody,
     name: 'TRUSTGRID.AI Talent Engineering',
     replyTo: 'webadmin.trustgrid.ai@gmail.com',
+  });
+}
+
+function sendAdminNotificationEmail_(
+  applicationId,
+  timestamp,
+  payload,
+  photoUrl,
+  resumeUrl,
+  resumeBlob
+) {
+  var p = payload.personalDetails || {};
+  var a = payload.academicDetails || {};
+  var ug = a.undergraduate || {};
+  var s = payload.skills || {};
+  var projects = payload.projects || [];
+  var exp = payload.experience || {};
+
+  var allSkillsList = [].concat(
+    s.programmingLanguages || [],
+    s.frontendSkills || [],
+    s.backendSkills || [],
+    s.databaseSkills || [],
+    s.cloudSkills || [],
+    s.devopsSkills || [],
+    s.aiMlSkills || [],
+    s.customSkills || []
+  );
+
+  var projectsHtml = projects
+    .map(function (pr, idx) {
+      return (
+        '<li style="margin-bottom:8px;"><strong>' +
+        escapeHtml_(pr.title) +
+        '</strong> (' +
+        escapeHtml_(pr.techStack) +
+        ') — ' +
+        escapeHtml_(pr.role) +
+        ', ' +
+        escapeHtml_(pr.duration) +
+        '<br/><span style="color:#475569;font-size:12px;">' +
+        escapeHtml_(pr.description) +
+        '</span></li>'
+      );
+    })
+    .join('');
+
+  var adminSubject =
+    'New Form Registration Received: ' +
+    applicationId +
+    ' - ' +
+    (p.fullName || 'Candidate');
+
+  var adminHtml =
+    '<div style="font-family:Inter,Arial,sans-serif;background:#F8FAFC;padding:24px;color:#0F172A;">' +
+    '<div style="max-width:680px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;">' +
+    '<div style="background:#0F172A;padding:20px 24px;color:#FFFFFF;">' +
+    '<div style="font-size:18px;font-weight:800;">TRUSTGRID.AI — New Candidate Registration</div>' +
+    '<div style="font-size:12px;color:#93C5FD;margin-top:4px;">' +
+    CONFIG.PROGRAM_NAME +
+    ' • ' +
+    applicationId +
+    '</div>' +
+    '</div>' +
+    '<div style="padding:24px;font-size:13px;line-height:1.6;">' +
+    '<p style="margin-top:0;">A new candidate registration has been received and stored in Google Sheets. Their PDF resume is attached to this email.</p>' +
+    '<table style="width:100%;border-collapse:collapse;margin-bottom:16px;">' +
+    '<tr><td style="padding:6px 0;color:#64748B;width:160px;">Application ID</td><td style="padding:6px 0;font-weight:700;color:#2563EB;">' + applicationId + '</td></tr>' +
+    '<tr><td style="padding:6px 0;color:#64748B;">Timestamp</td><td style="padding:6px 0;">' + escapeHtml_(timestamp) + '</td></tr>' +
+    '<tr><td style="padding:6px 0;color:#64748B;">Full Name</td><td style="padding:6px 0;font-weight:600;">' + escapeHtml_(p.fullName) + ' (' + escapeHtml_(p.gender) + ')</td></tr>' +
+    '<tr><td style="padding:6px 0;color:#64748B;">Email / Mobile</td><td style="padding:6px 0;">' + escapeHtml_(p.email) + ' • ' + escapeHtml_(p.mobileNumber) + '</td></tr>' +
+    '<tr><td style="padding:6px 0;color:#64748B;">Location</td><td style="padding:6px 0;">' + escapeHtml_(p.city) + ', ' + escapeHtml_(p.state) + ', ' + escapeHtml_(p.country) + ' - ' + escapeHtml_(p.pincode) + '</td></tr>' +
+    '<tr><td style="padding:6px 0;color:#64748B;">LinkedIn / GitHub</td><td style="padding:6px 0;"><a href="' + escapeHtml_(p.linkedinUrl) + '">LinkedIn</a> • <a href="' + escapeHtml_(p.githubUrl) + '">GitHub</a></td></tr>' +
+    '<tr><td style="padding:6px 0;color:#64748B;">Undergraduate</td><td style="padding:6px 0;">' + escapeHtml_(ug.collegeName) + ' — ' + escapeHtml_(ug.degree) + ' (' + escapeHtml_(ug.branch) + '), CGPA: ' + ug.cgpa + ', Year: ' + ug.passingYear + '</td></tr>' +
+    '<tr><td style="padding:6px 0;color:#64748B;">Skills</td><td style="padding:6px 0;">' + escapeHtml_(allSkillsList.join(', ')) + '</td></tr>' +
+    '<tr><td style="padding:6px 0;color:#64748B;">Internships / Work</td><td style="padding:6px 0;">' + (exp.internships || []).length + ' internship(s), ' + (exp.workExperiences || []).length + ' work experience(s)</td></tr>' +
+    '<tr><td style="padding:6px 0;color:#64748B;">Drive Links</td><td style="padding:6px 0;"><a href="' + photoUrl + '">Candidate Photo</a> • <a href="' + resumeUrl + '">Resume PDF</a></td></tr>' +
+    '</table>' +
+    '<div style="margin-top:12px;"><strong>Projects:</strong><ul style="padding-left:18px;margin-top:6px;">' + projectsHtml + '</ul></div>' +
+    '</div>' +
+    '</div>' +
+    '</div>';
+
+  MailApp.sendEmail({
+    to: CONFIG.ADMIN_NOTIFICATION_EMAIL,
+    subject: adminSubject,
+    htmlBody: adminHtml,
+    name: 'TRUSTGRID.AI Recruitment System',
+    replyTo: p.email || 'webadmin.trustgrid.ai@gmail.com',
+    attachments: resumeBlob ? [resumeBlob] : [],
   });
 }
 
