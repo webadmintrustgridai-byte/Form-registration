@@ -220,17 +220,24 @@ export async function submitApplication(
 
   // Live Google Apps Script submission when configured
   if (isLiveBackendConfigured() && SCRIPT_URL) {
-    const response = await fetch(SCRIPT_URL, {
-      method: 'POST',
-      // Use text/plain to prevent CORS preflight OPTIONS failure on Google Apps Script Web Apps
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8',
-      },
-      body: JSON.stringify({
-        action: 'submitApplication',
-        payload: sanitized,
-      }),
-    })
+    let response: Response
+    try {
+      response = await fetch(SCRIPT_URL, {
+        method: 'POST',
+        // Use text/plain to prevent CORS preflight OPTIONS failure on Google Apps Script Web Apps
+        headers: {
+          'Content-Type': 'text/plain;charset=utf-8',
+        },
+        body: JSON.stringify({
+          action: 'submitApplication',
+          payload: sanitized,
+        }),
+      })
+    } catch {
+      throw new Error(
+        'Unable to reach Google Apps Script backend (403 / CORS blocked). In Apps Script: save Code.gs, run getOrInitSheet_ to authorize, and deploy a New version with "Who has access: Anyone".'
+      )
+    }
 
     if (!response.ok) {
       throw new Error(`Backend responded with status ${response.status}`)
