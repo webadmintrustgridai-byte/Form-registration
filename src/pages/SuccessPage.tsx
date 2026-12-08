@@ -3,18 +3,13 @@ import { Link, useLocation } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
   CheckCircle2,
-  Download,
   Home,
-  Mail,
+  MailCheck,
   Printer,
-  ShieldCheck,
-  Sparkles,
 } from 'lucide-react'
 import { SubmissionResult } from '@/types/application'
 import { PROGRAM_INFO } from '@/lib/constants'
 import { formatDateReadable } from '@/lib/utils'
-import { useBranding } from '@/lib/branding'
-import { downloadAcknowledgementPdf } from '@/services/pdfGenerator'
 import { Navbar } from '@/components/common/Navbar'
 import { Footer } from '@/components/common/Footer'
 import { BrandLogo } from '@/components/common/BrandLogo'
@@ -25,7 +20,6 @@ const LAST_SUBMISSION_KEY = 'trustgrid_last_submission_v1'
 
 export function SuccessPage() {
   const location = useLocation()
-  const { logoSrc } = useBranding()
   const [submission] = useState<SubmissionResult | null>(() => {
     const stateSub = (location.state as { submission?: SubmissionResult } | null)?.submission
     if (stateSub) return stateSub
@@ -47,52 +41,49 @@ export function SuccessPage() {
     success: true,
     applicationId: 'TGAI-GETG3-2028-00001',
     timestamp: new Date().toISOString(),
-    candidateName: 'Candidate Preview',
+    candidateName: 'Candidate',
     email: 'candidate@university.edu',
     programName: PROGRAM_INFO.programName,
     position: PROGRAM_INFO.position,
     photoUrl: '',
     resumeUrl: '',
-    mode: 'demo',
+    mode: 'live',
   }
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
       <Navbar />
-      <main className="flex-1 py-12 sm:py-20">
-        <div className="container max-w-3xl">
+      <main className="flex-1 flex items-center py-10 sm:py-16">
+        <div className="container max-w-2xl">
           <motion.div
-            initial={{ opacity: 0, y: 20, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: 0.45 }}
-            className="glass-card rounded-3xl p-6 sm:p-10 space-y-8"
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35 }}
+            className="rounded-3xl border border-border bg-white dark:bg-card p-6 sm:p-10 shadow-sm space-y-7"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/70 pb-6">
-              <BrandLogo size="md" subtitle="Application Acknowledgement" />
-              <Badge variant="emerald" className="w-fit gap-1.5 px-3 py-1">
+            <div className="flex items-center justify-between border-b border-border/70 pb-5">
+              <BrandLogo size="md" subtitle="Application Confirmation" />
+              <Badge variant="emerald" className="gap-1.5 px-3 py-1">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                Verified Submission
+                Submitted
               </Badge>
             </div>
 
-            <div className="text-center space-y-3">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-[#10B981]/20 to-[#06B6D4]/20 text-[#10B981] border border-emerald-500/30">
-                <CheckCircle2 className="h-9 w-9" />
+            <div className="text-center space-y-2.5">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-[#10B981] border border-emerald-500/25">
+                <CheckCircle2 className="h-8 w-8" />
               </div>
-              <p className="text-sm font-semibold uppercase tracking-widest text-[#10B981]">
-                Thank You
-              </p>
-              <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-foreground">
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-foreground">
                 Application Submitted Successfully
               </h1>
-              <p className="text-sm sm:text-base text-muted-foreground max-w-xl mx-auto">
-                Your candidacy for <strong>{displayData.programName}</strong> ({displayData.position})
-                has been logged into the TRUSTGRID.AI evaluation pipeline.
+              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+                Thank you for applying to <strong>{displayData.programName}</strong> (
+                {displayData.position}).
               </p>
             </div>
 
-            {/* Key Summary Grid */}
-            <div className="grid gap-4 sm:grid-cols-2 rounded-2xl border border-border/80 bg-muted/25 p-5 sm:p-6">
+            {/* Simple Confirmation Details */}
+            <div className="grid gap-4 sm:grid-cols-2 rounded-2xl border border-border/80 bg-slate-50/80 dark:bg-muted/25 p-5">
               <div className="space-y-1">
                 <p className="text-xs font-medium text-muted-foreground">Candidate Name</p>
                 <p className="font-display text-base font-bold text-foreground">
@@ -101,73 +92,50 @@ export function SuccessPage() {
               </div>
               <div className="space-y-1">
                 <p className="text-xs font-medium text-muted-foreground">Application ID</p>
-                <p className="font-mono text-base font-bold text-[#3B82F6]">
+                <p className="font-mono text-base font-bold text-[#2563EB]">
                   {displayData.applicationId}
                 </p>
               </div>
               <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Submission Date</p>
+                <p className="text-xs font-medium text-muted-foreground">Submitted On</p>
                 <p className="text-sm font-semibold text-foreground">
                   {formatDateReadable(displayData.timestamp)}
                 </p>
               </div>
               <div className="space-y-1">
                 <p className="text-xs font-medium text-muted-foreground">Confirmation Email</p>
-                <p className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                  <Mail className="h-3.5 w-3.5 text-[#06B6D4]" />
+                <p className="text-sm font-semibold text-foreground flex items-center gap-1.5 break-all">
+                  <MailCheck className="h-4 w-4 shrink-0 text-[#10B981]" />
                   {displayData.email}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-start gap-3 rounded-2xl border border-blue-500/25 bg-blue-500/5 p-4 text-xs sm:text-sm text-muted-foreground">
-              <ShieldCheck className="h-5 w-5 text-[#3B82F6] shrink-0 mt-0.5" />
-              <div>
-                <p className="font-semibold text-foreground">What happens next?</p>
-                <p className="mt-0.5">
-                  {displayData.mode === 'live'
-                    ? 'A confirmation email with your Application ID has been dispatched. Shortlisted candidates receive online assessment links on a rolling basis.'
-                    : 'Your application is saved in local evaluation mode and visible in the Recruiter Dashboard. Connect Google Apps Script to enable live email dispatch.'}
-                </p>
-              </div>
+            <div className="flex items-start gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4 text-xs sm:text-sm text-muted-foreground">
+              <MailCheck className="h-5 w-5 text-[#10B981] shrink-0 mt-0.5" />
+              <p>
+                A confirmation email with your Application ID (
+                <strong className="text-foreground">{displayData.applicationId}</strong>) has been
+                sent to <strong className="text-foreground">{displayData.email}</strong>. You can
+                reply directly to that email for any application queries.
+              </p>
             </div>
 
-            {/* Action Buttons */}
-            <div className="no-print flex flex-wrap items-center justify-center gap-3 pt-2">
+            <div className="no-print flex flex-wrap items-center justify-center gap-3 pt-1">
               <Button
                 type="button"
-                size="lg"
-                onClick={() => downloadAcknowledgementPdf(displayData, logoSrc)}
-                className="gap-2"
-              >
-                <Download className="h-4 w-4" />
-                Download Acknowledgement PDF
-              </Button>
-              <Button
-                type="button"
-                size="lg"
                 variant="outline"
                 onClick={() => window.print()}
                 className="gap-2"
               >
                 <Printer className="h-4 w-4" />
-                Print Application
+                Print Confirmation
               </Button>
               <Link to="/">
-                <Button type="button" size="lg" variant="ghost" className="gap-2">
+                <Button type="button" className="gap-2">
                   <Home className="h-4 w-4" />
-                  Return Home
+                  Return to Application Form
                 </Button>
-              </Link>
-            </div>
-
-            <div className="no-print flex justify-center pt-2">
-              <Link
-                to="/recruiter"
-                className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                View in Recruiter Analytics Dashboard →
               </Link>
             </div>
           </motion.div>

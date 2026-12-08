@@ -452,33 +452,43 @@ function sendConfirmationEmail_(info) {
   var subject =
     'Application Confirmed: ' + info.applicationId + ' | ' + CONFIG.PROGRAM_NAME;
 
+  var formattedDate = Utilities.formatDate(
+    new Date(info.timestamp),
+    Session.getScriptTimeZone() || 'Asia/Kolkata',
+    'dd MMM yyyy, hh:mm a z'
+  );
+
   var htmlBody =
-    '<div style="font-family:Inter,Arial,sans-serif;background:#0F172A;padding:32px;color:#F8FAFC;">' +
-    '<div style="max-width:600px;margin:0 auto;background:#1E293B;border:1px solid #334155;border-radius:16px;overflow:hidden;">' +
-    '<div style="background:linear-gradient(135deg,#2563EB,#06B6D4);padding:24px 28px;">' +
-    '<h1 style="margin:0;font-size:20px;color:#FFFFFF;letter-spacing:0.5px;">TRUSTGRID.AI</h1>' +
-    '<p style="margin:6px 0 0;font-size:13px;color:#E0F2FE;">' + CONFIG.PROGRAM_NAME + '</p>' +
+    '<div style="font-family:Inter,Arial,sans-serif;background:#F8FAFC;padding:32px 16px;color:#0F172A;">' +
+    '<div style="max-width:600px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;box-shadow:0 4px 20px rgba(15,23,42,0.06);">' +
+    '<div style="background:linear-gradient(135deg,#0F172A 0%,#2563EB 100%);padding:26px 28px;">' +
+    '<div style="font-size:20px;font-weight:800;color:#FFFFFF;letter-spacing:0.4px;">TRUSTGRID.AI</div>' +
+    '<div style="margin-top:4px;font-size:13px;color:#DBEAFE;">' + CONFIG.PROGRAM_NAME + '</div>' +
     '</div>' +
     '<div style="padding:28px;">' +
-    '<p style="margin:0 0 12px;font-size:16px;">Dear <strong>' + info.candidateName + '</strong>,</p>' +
-    '<p style="margin:0 0 20px;font-size:14px;color:#CBD5E1;line-height:1.6;">' +
+    '<div style="display:inline-block;background:#ECFDF5;color:#059669;border:1px solid #A7F3D0;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;margin-bottom:16px;">Application Confirmed</div>' +
+    '<p style="margin:0 0 12px;font-size:16px;color:#0F172A;">Dear <strong>' + info.candidateName + '</strong>,</p>' +
+    '<p style="margin:0 0 20px;font-size:14px;color:#475569;line-height:1.65;">' +
     'Thank you for applying for the <strong>' + CONFIG.POSITION + '</strong> role under the ' +
-    '<strong>' + CONFIG.PROGRAM_NAME + '</strong>. Your application and documents have been securely verified and recorded.' +
+    '<strong>' + CONFIG.PROGRAM_NAME + '</strong>. Your application, academic details, and documents have been received and recorded in our recruitment system.' +
     '</p>' +
-    '<div style="background:#0F172A;border:1px solid #334155;border-radius:12px;padding:18px;margin-bottom:22px;">' +
+    '<div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:18px;margin-bottom:22px;">' +
     '<table style="width:100%;border-collapse:collapse;font-size:13px;">' +
-    '<tr><td style="padding:6px 0;color:#94A3B8;">Application ID</td><td style="padding:6px 0;color:#3B82F6;font-weight:700;text-align:right;">' + info.applicationId + '</td></tr>' +
-    '<tr><td style="padding:6px 0;color:#94A3B8;">Program</td><td style="padding:6px 0;color:#F8FAFC;text-align:right;">' + CONFIG.PROGRAM_NAME + '</td></tr>' +
-    '<tr><td style="padding:6px 0;color:#94A3B8;">Position</td><td style="padding:6px 0;color:#F8FAFC;text-align:right;">' + CONFIG.POSITION + '</td></tr>' +
-    '<tr><td style="padding:6px 0;color:#94A3B8;">Timestamp (UTC)</td><td style="padding:6px 0;color:#10B981;text-align:right;">' + info.timestamp + '</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">Application ID</td><td style="padding:7px 0;color:#2563EB;font-weight:700;text-align:right;font-family:monospace;">' + info.applicationId + '</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">Program</td><td style="padding:7px 0;color:#0F172A;font-weight:600;text-align:right;">' + CONFIG.PROGRAM_NAME + '</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">Position</td><td style="padding:7px 0;color:#0F172A;font-weight:600;text-align:right;">' + CONFIG.POSITION + '</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">Submitted On</td><td style="padding:7px 0;color:#059669;font-weight:600;text-align:right;">' + formattedDate + '</td></tr>' +
     '</table>' +
     '</div>' +
-    '<p style="margin:0;font-size:13px;color:#94A3B8;line-height:1.5;">' +
-    'Shortlisted candidates will receive technical assessment invitations via email. Please retain your Application ID for all future correspondence.' +
+    '<div style="background:#EFF6FF;border-left:4px solid #2563EB;padding:12px 16px;border-radius:8px;margin-bottom:20px;">' +
+    '<p style="margin:0;font-size:13px;color:#1E3A8A;line-height:1.5;">' +
+    '<strong>Next Steps:</strong> Shortlisted candidates will receive technical assessment invitations by email. Please keep your Application ID for reference. You may reply directly to this email if you need any assistance.' +
     '</p>' +
     '</div>' +
-    '<div style="padding:16px 28px;background:#0F172A;border-top:1px solid #334155;font-size:12px;color:#64748B;text-align:center;">' +
-    'TRUSTGRID.AI Talent Engineering • Automated Recruitment Confirmation' +
+    '<p style="margin:0;font-size:13px;color:#475569;">Warm regards,<br/><strong>TRUSTGRID.AI Talent Engineering Team</strong></p>' +
+    '</div>' +
+    '<div style="padding:14px 28px;background:#F1F5F9;border-top:1px solid #E2E8F0;font-size:11px;color:#64748B;text-align:center;">' +
+    'TRUSTGRID.AI Recruitment Portal • Automated Confirmation' +
     '</div>' +
     '</div>' +
     '</div>';
@@ -487,6 +497,8 @@ function sendConfirmationEmail_(info) {
     to: info.to,
     subject: subject,
     htmlBody: htmlBody,
+    name: 'TRUSTGRID.AI Talent Engineering',
+    replyTo: 'webadmin.trustgrid.ai@gmail.com',
   });
 }
 
