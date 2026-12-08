@@ -3,6 +3,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
   CheckCircle2,
+  Download,
   Home,
   MailCheck,
   Printer,
@@ -15,11 +16,14 @@ import { Footer } from '@/components/common/Footer'
 import { BrandLogo } from '@/components/common/BrandLogo'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { useBranding } from '@/lib/branding'
+import { downloadAcknowledgementPdf } from '@/services/pdfGenerator'
 
 const LAST_SUBMISSION_KEY = 'trustgrid_last_submission_v1'
 
 export function SuccessPage() {
   const location = useLocation()
+  const { logoSrc } = useBranding()
   const [submission] = useState<SubmissionResult | null>(() => {
     const stateSub = (location.state as { submission?: SubmissionResult } | null)?.submission
     if (stateSub) return stateSub
@@ -62,7 +66,10 @@ export function SuccessPage() {
             className="rounded-3xl border border-border bg-white dark:bg-card p-6 sm:p-10 shadow-sm space-y-7"
           >
             <div className="flex items-center justify-between border-b border-border/70 pb-5">
-              <BrandLogo size="md" subtitle="Application Confirmation" />
+              <BrandLogo
+                size="md"
+                subtitle={'SDE/FDE Skill Acceleration Internship\nBatch: INT2028G3'}
+              />
               <Badge variant="emerald" className="gap-1.5 px-3 py-1">
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 Submitted
@@ -74,11 +81,10 @@ export function SuccessPage() {
                 <CheckCircle2 className="h-8 w-8" />
               </div>
               <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-foreground">
-                Application Submitted Successfully
+                Thank You
               </h1>
               <p className="text-sm text-muted-foreground max-w-md mx-auto">
-                Thank you for applying to <strong>{displayData.programName}</strong> (
-                {displayData.position}).
+                Application Submitted Successfully
               </p>
             </div>
 
@@ -125,11 +131,20 @@ export function SuccessPage() {
               <Button
                 type="button"
                 variant="outline"
+                onClick={() => void downloadAcknowledgementPdf(displayData, logoSrc)}
+                className="gap-2"
+              >
+                <Download className="h-4 w-4" />
+                Download Acknowledgement
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
                 onClick={() => window.print()}
                 className="gap-2"
               >
                 <Printer className="h-4 w-4" />
-                Print Confirmation
+                Print
               </Button>
               <Link to="/">
                 <Button type="button" className="gap-2">

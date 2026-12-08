@@ -17,7 +17,7 @@ const SIZE_MAP = {
 export function BrandLogo({
   size = 'md',
   showWordmark = true,
-  subtitle = 'GET-G3 Talent Portal',
+  subtitle = '',
   className,
 }: BrandLogoProps) {
   const { logoSrc } = useBranding()
@@ -44,7 +44,7 @@ export function BrandLogo({
             </span>
           </div>
           {subtitle && (
-            <span className="mt-0.5 text-[11px] font-medium tracking-wide text-muted-foreground">
+            <span className="mt-1 whitespace-pre-line text-[11px] font-medium leading-tight tracking-wide text-muted-foreground">
               {subtitle}
             </span>
           )}

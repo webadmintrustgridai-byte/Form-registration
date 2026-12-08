@@ -25,6 +25,7 @@ export function Step6Assessment({ form }: StepProps) {
     register,
     watch,
     setValue,
+    clearErrors,
     formState: { errors },
   } = form
 
@@ -48,12 +49,13 @@ export function Step6Assessment({ form }: StepProps) {
               <button
                 key={level}
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  clearErrors('problemSolvingRating')
                   setValue('problemSolvingRating', level, {
-                    shouldValidate: true,
+                    shouldValidate: false,
                     shouldDirty: true,
                   })
-                }
+                }}
                 className={cn(
                   'rounded-xl border p-4 text-left transition-all',
                   active
@@ -83,13 +85,14 @@ export function Step6Assessment({ form }: StepProps) {
         >
           <Select
             value={domain}
-            onValueChange={(val) =>
+            onValueChange={(val) => {
+              clearErrors('preferredDomain')
               setValue(
                 'preferredDomain',
                 val as ApplicationFormValues['preferredDomain'],
-                { shouldValidate: true, shouldDirty: true }
+                { shouldValidate: false, shouldDirty: true }
               )
-            }
+            }}
           >
             <SelectTrigger>
               <SelectValue placeholder="Select engineering domain" />
@@ -132,12 +135,13 @@ export function Step6Assessment({ form }: StepProps) {
               <button
                 key={mode}
                 type="button"
-                onClick={() =>
+                onClick={() => {
+                  clearErrors('preferredWorkMode')
                   setValue('preferredWorkMode', mode, {
-                    shouldValidate: true,
+                    shouldValidate: false,
                     shouldDirty: true,
                   })
-                }
+                }}
                 className={cn(
                   'rounded-xl border px-4 py-3.5 text-center font-display text-sm font-semibold transition-all',
                   active

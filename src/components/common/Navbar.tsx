@@ -33,7 +33,10 @@ export function Navbar({ onBeforeNavigate }: NavbarProps) {
           onClick={(e) => handleNavClick(e, '/')}
           className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
         >
-          <BrandLogo size="sm" subtitle="GET-G3 Application Portal" />
+          <BrandLogo
+            size="sm"
+            subtitle={'SDE/FDE Skill Acceleration Internship\nBatch: INT2028G3'}
+          />
         </Link>
 
         <div className="hidden md:flex items-center gap-2.5">

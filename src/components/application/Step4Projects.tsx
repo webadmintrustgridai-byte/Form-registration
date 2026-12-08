@@ -16,6 +16,7 @@ export function Step4Projects({ form }: StepProps) {
     control,
     register,
     watch,
+    clearErrors,
     formState: { errors },
   } = form
 
@@ -32,14 +33,15 @@ export function Step4Projects({ form }: StepProps) {
         <div className="space-y-0.5">
           <p className="text-sm font-semibold text-foreground">Engineering Projects Portfolio</p>
           <p className="text-xs text-muted-foreground">
-            Minimum 1 project required. Each description must be at least 100 characters.
+            Add one project to get started. Each description must be at least 100 characters.
           </p>
         </div>
         <Button
           type="button"
           variant="outline"
           size="sm"
-          onClick={() =>
+          onClick={() => {
+            clearErrors('projects')
             append({
               title: '',
               techStack: '',
@@ -49,12 +51,18 @@ export function Step4Projects({ form }: StepProps) {
               liveUrl: '',
               description: '',
             })
-          }
+          }}
         >
           <Plus className="h-4 w-4" />
-          Add Another Project
+          {fields.length === 0 ? 'Add Project' : 'Add Another Project'}
         </Button>
       </div>
+
+      {fields.length === 0 && (
+        <div className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
+          No project details yet. Add a project when you&apos;re ready.
+        </div>
+      )}
 
       {errors.projects?.root?.message && (
         <p className="text-sm font-medium text-destructive">{errors.projects.root.message}</p>

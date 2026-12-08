@@ -28,7 +28,6 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
-  Users,
 } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { BrandLogo } from '@/components/common/BrandLogo'
@@ -171,15 +170,24 @@ export function RecruiterDashboardPage() {
   }
 
   const handleClearAllCandidates = async () => {
-    await clearAllRecruiterCandidates()
-    setCandidates([])
-    setSelectedCandidate(null)
-    setShowClearConfirm(false)
-    toast({
-      type: 'info',
-      title: 'All Candidates Cleared',
-      description: 'Admin candidate list has been cleared.',
-    })
+    try {
+      await clearAllRecruiterCandidates()
+      setCandidates([])
+      setSelectedCandidate(null)
+      setShowClearConfirm(false)
+      toast({
+        type: 'info',
+        title: 'All Candidates Cleared',
+        description: 'Admin candidate list has been cleared.',
+      })
+    } catch (error) {
+      toast({
+        type: 'error',
+        title: 'Could Not Clear Candidates',
+        description:
+          error instanceof Error ? error.message : 'The candidate records were not cleared.',
+      })
+    }
   }
 
   const uniqueStates = useMemo(
@@ -451,24 +459,13 @@ export function RecruiterDashboardPage() {
 
           {/* KPI Metric Cards */}
           {loading ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {Array.from({ length: 4 }).map((_, i) => (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 3 }).map((_, i) => (
                 <Skeleton key={i} className="h-32 rounded-2xl" />
               ))}
             </div>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="glass-card rounded-2xl p-5 space-y-2">
-                <div className="flex items-center justify-between text-muted-foreground">
-                  <span className="text-xs font-semibold uppercase tracking-wide">
-                    Total Applications
-                  </span>
-                  <Users className="h-4 w-4 text-[#3B82F6]" />
-                </div>
-                <p className="font-display text-3xl font-extrabold">{metrics.total}</p>
-                <p className="text-xs text-muted-foreground">Verified GET-G3 applicants</p>
-              </div>
-
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <div className="glass-card rounded-2xl p-5 space-y-2">
                 <div className="flex items-center justify-between text-muted-foreground">
                   <span className="text-xs font-semibold uppercase tracking-wide">
@@ -491,7 +488,7 @@ export function RecruiterDashboardPage() {
                   {metrics.topColleges[0]?.name || '—'}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {metrics.topColleges[0]?.count || 0} candidate(s) in cohort
+                  Leading source institution
                 </p>
               </div>
 

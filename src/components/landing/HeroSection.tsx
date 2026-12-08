@@ -44,8 +44,8 @@ export function HeroSection() {
                 TRUSTGRID.AI
               </div>
               <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-foreground leading-[1.08]">
-                SDE/FDE Skill Acceleration{' '}
-                <span className="gradient-text">Internship 2028</span>
+                SDE/FDE Skill Acceleration Internship{' '}
+                <span className="gradient-text">Batch : INT2028G3</span>
               </h1>
               <p className="text-lg sm:text-xl font-semibold text-foreground/90">
                 Position: College Graduate Engineering Trainee (GET-G3)

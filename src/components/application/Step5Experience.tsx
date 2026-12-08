@@ -4,6 +4,8 @@ import { ApplicationFormValues } from '@/types/application'
 import { FieldWrapper } from '@/components/application/FieldWrapper'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Label } from '@/components/ui/label'
 
 interface StepProps {
   form: UseFormReturn<ApplicationFormValues>
@@ -37,30 +39,48 @@ export function Step5Experience({ form }: StepProps) {
             </div>
             <div>
               <h3 className="font-display text-sm font-semibold">Internship Experience</h3>
-              <p className="text-xs text-muted-foreground">
-                Add any prior engineering or research internships (optional for freshers).
-              </p>
+              <p className="text-xs text-muted-foreground">Do you have prior internship experience?</p>
             </div>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              internshipsArray.append({ companyName: '', role: '', duration: '' })
-            }
-          >
-            <Plus className="h-4 w-4" />
-            Add Internship
-          </Button>
+          <div className="flex items-center gap-3">
+            <RadioGroup
+              value={internshipsArray.fields.length ? 'yes' : 'no'}
+              onValueChange={(value) => {
+                if (value === 'yes' && !internshipsArray.fields.length) {
+                  internshipsArray.append({ companyName: '', role: '', duration: '' })
+                }
+                if (value === 'no') {
+                  internshipsArray.remove()
+                }
+              }}
+              className="flex items-center gap-3"
+            >
+              <label className="flex items-center gap-2 text-sm">
+                <RadioGroupItem value="yes" id="internship-yes" />
+                <Label htmlFor="internship-yes">Yes</Label>
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <RadioGroupItem value="no" id="internship-no" />
+                <Label htmlFor="internship-no">No</Label>
+              </label>
+            </RadioGroup>
+            {internshipsArray.fields.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  internshipsArray.append({ companyName: '', role: '', duration: '' })
+                }
+              >
+                <Plus className="h-4 w-4" />
+                Add Internship
+              </Button>
+            )}
+          </div>
         </div>
 
-        {internshipsArray.fields.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-            No internship entries added. Click &ldquo;Add Internship&rdquo; if applicable, or
-            continue to the next step.
-          </div>
-        ) : (
+        {internshipsArray.fields.length > 0 && (
           <div className="space-y-3">
             {internshipsArray.fields.map((field, index) => (
               <div
@@ -129,30 +149,48 @@ export function Step5Experience({ form }: StepProps) {
             </div>
             <div>
               <h3 className="font-display text-sm font-semibold">Work Experience</h3>
-              <p className="text-xs text-muted-foreground">
-                Add full-time, part-time, or freelance engineering work experience (if any).
-              </p>
+              <p className="text-xs text-muted-foreground">Do you have prior work experience?</p>
             </div>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              workArray.append({ companyName: '', designation: '', duration: '' })
-            }
-          >
-            <Plus className="h-4 w-4" />
-            Add Work Experience
-          </Button>
+          <div className="flex items-center gap-3">
+            <RadioGroup
+              value={workArray.fields.length ? 'yes' : 'no'}
+              onValueChange={(value) => {
+                if (value === 'yes' && !workArray.fields.length) {
+                  workArray.append({ companyName: '', designation: '', duration: '' })
+                }
+                if (value === 'no') {
+                  workArray.remove()
+                }
+              }}
+              className="flex items-center gap-3"
+            >
+              <label className="flex items-center gap-2 text-sm">
+                <RadioGroupItem value="yes" id="work-yes" />
+                <Label htmlFor="work-yes">Yes</Label>
+              </label>
+              <label className="flex items-center gap-2 text-sm">
+                <RadioGroupItem value="no" id="work-no" />
+                <Label htmlFor="work-no">No</Label>
+              </label>
+            </RadioGroup>
+            {workArray.fields.length > 0 && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() =>
+                  workArray.append({ companyName: '', designation: '', duration: '' })
+                }
+              >
+                <Plus className="h-4 w-4" />
+                Add Work Experience
+              </Button>
+            )}
+          </div>
         </div>
 
-        {workArray.fields.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-            No work experience entries added. Click &ldquo;Add Work Experience&rdquo; if
-            applicable.
-          </div>
-        ) : (
+        {workArray.fields.length > 0 && (
           <div className="space-y-3">
             {workArray.fields.map((field, index) => (
               <div

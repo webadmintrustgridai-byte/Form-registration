@@ -1,7 +1,7 @@
 export const PROGRAM_INFO = {
   company: 'TRUSTGRID.AI',
-  programName: 'TRUSTGRID.AI SDE/FDE Skill Acceleration Internship 2028',
-  shortProgramName: 'SDE/FDE Skill Acceleration Internship 2028',
+  programName: 'TRUSTGRID.AI SDE/FDE Skill Acceleration Internship Batch : INT2028G3',
+  shortProgramName: 'SDE/FDE Skill Acceleration Internship\nBatch: INT2028G3',
   position: 'College Graduate Engineering Trainee (GET) - G3',
   shortPosition: 'GET-G3',
   spreadsheetUrl:
@@ -125,12 +125,13 @@ export const GENDER_OPTIONS = [
 ] as const
 
 export const WIZARD_STEPS = [
-  { id: 1, title: 'Personal Info', shortTitle: 'Personal', description: 'Identity, contact & photo' },
+  { id: 1, title: 'Basic Details', shortTitle: 'Basic Details', description: 'Personal information & contact' },
   { id: 2, title: 'Academic Details', shortTitle: 'Academics', description: 'Education & resume upload' },
-  { id: 3, title: 'Technical Skills', shortTitle: 'Skills', description: 'Stack, typed skills & profiles' },
-  { id: 4, title: 'Project Details', shortTitle: 'Projects', description: 'Engineering builds & links' },
+  { id: 3, title: 'Technical Skills', shortTitle: 'Skills', description: 'Languages, tools & profiles' },
+  { id: 4, title: 'Projects', shortTitle: 'Projects', description: 'Engineering builds & links' },
   { id: 5, title: 'Experience', shortTitle: 'Experience', description: 'Internships & work history' },
-  { id: 6, title: 'Declaration', shortTitle: 'Submit', description: 'Verification & digital signature' },
+  { id: 6, title: 'Assessment', shortTitle: 'Assessment', description: 'Preferences & availability' },
+  { id: 7, title: 'Review & Submit', shortTitle: 'Review', description: 'Review your application' },
 ] as const
 
 export const LANDING_BENEFITS = [

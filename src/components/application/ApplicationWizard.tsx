@@ -1,38 +1,38 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useForm } from 'react-hook-form'
+import { FieldPath, useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
-  Check,
   Clock,
   Loader2,
   RotateCcw,
   Save,
   Send,
-  ShieldCheck,
 } from 'lucide-react'
 import { ApplicationFormValues } from '@/types/application'
 import { PROGRAM_INFO, WIZARD_STEPS } from '@/lib/constants'
 import {
-  STEP_FIELD_MAP,
   computeCompletionPercentage,
   fullApplicationSchema,
+  formZeroSchema,
   step1Schema,
   step2Schema,
   step3Schema,
   step4Schema,
   step5Schema,
-  step7Schema,
+  step6Schema,
 } from '@/lib/validation'
 import { cn } from '@/lib/utils'
-import { checkLocalDuplicate, isLiveBackendConfigured, submitApplication } from '@/services/api'
+import {
+  createApplicationDraft,
+  submitApplication,
+} from '@/services/api'
 import { useToast } from '@/components/common/ToastProvider'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
 import {
   Dialog,
@@ -42,10 +42,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Step1PersonalInfo } from '@/components/application/Step1PersonalInfo'
+import { FormZero } from '@/components/application/FormZero'
 import { Step2AcademicDetails } from '@/components/application/Step2AcademicDetails'
 import { Step3TechnicalSkills } from '@/components/application/Step3TechnicalSkills'
 import { Step4Projects } from '@/components/application/Step4Projects'
 import { Step5Experience } from '@/components/application/Step5Experience'
+import { Step6Assessment } from '@/components/application/Step6Assessment'
 import { Step7Declaration } from '@/components/application/Step7Declaration'
 
 const DRAFT_STORAGE_KEY = 'trustgrid_getg3_draft_v1'
@@ -120,34 +122,151 @@ const DEFAULT_VALUES: ApplicationFormValues = {
   codechefUrl: '',
   codeforcesUrl: '',
 
-  projects: [
-    {
-      title: '',
-      techStack: '',
-      duration: '',
-      role: '',
-      githubUrl: '',
-      liveUrl: '',
-      description: '',
-    },
-  ],
+  projects: [],
 
   internships: [],
   workExperiences: [],
 
+  problemSolvingRating: undefined,
+  preferredDomain: undefined,
+  preferredWorkMode: undefined,
+  availableJoiningDate: '',
   declarationAccepted: false,
   digitalSignature: '',
   submissionDate: todayIsoDate(),
 }
 
-const STEP_SCHEMAS = [
+const SECTION_SCHEMAS = [
   step1Schema,
   step2Schema,
   step3Schema,
   step4Schema,
   step5Schema,
-  step7Schema,
+  step6Schema,
+  fullApplicationSchema,
 ]
+
+const SECTION_FIELDS: (keyof ApplicationFormValues)[][] = [
+  [
+    'fullName', 'gender', 'dateOfBirth', 'email', 'mobileNumber',
+    'alternateMobileNumber', 'currentAddress', 'permanentAddress',
+    'city', 'state', 'country', 'pincode', 'linkedinUrl', 'githubUrl',
+    'portfolioUrl', 'photoFile',
+  ],
+  [
+    'tenthSchoolName', 'tenthBoard', 'tenthPassingYear', 'tenthScoreType',
+    'tenthScore', 'twelfthInstitutionName', 'twelfthBoard', 'twelfthPassingYear',
+    'twelfthScoreType', 'twelfthScore', 'ugCollegeName', 'ugUniversity',
+    'ugDegree', 'ugBranch', 'ugCgpa', 'ugPassingYear', 'pgCollegeName',
+    'pgUniversity', 'pgDegree', 'pgBranch', 'pgCgpa', 'pgPassingYear',
+    'currentBacklogs', 'historyOfBacklogs', 'academicGap', 'resumeFile',
+  ],
+  [
+    'programmingLanguages', 'frontendSkills', 'backendSkills', 'databaseSkills',
+    'cloudSkills', 'devopsSkills', 'aiMlSkills', 'customSkills', 'frameworksKnown',
+    'openSourceContributions', 'certifications', 'leetcodeUrl', 'hackerrankUrl',
+    'codechefUrl', 'codeforcesUrl',
+  ],
+  ['projects'],
+  ['internships', 'workExperiences'],
+  ['problemSolvingRating', 'preferredDomain', 'preferredWorkMode', 'availableJoiningDate'],
+  ['declarationAccepted', 'digitalSignature', 'submissionDate'],
+]
+
+const FIELD_LABELS: Record<string, string> = {
+  fullName: 'Full Name',
+  gender: 'Gender',
+  dateOfBirth: 'Date of Birth',
+  email: 'Email Address',
+  mobileNumber: 'Mobile Number',
+  currentAddress: 'Current Address',
+  permanentAddress: 'Permanent Address',
+  alternateMobileNumber: 'Alternate Mobile Number',
+  city: 'City',
+  state: 'State',
+  country: 'Country',
+  pincode: 'Pincode',
+  linkedinUrl: 'LinkedIn URL',
+  githubUrl: 'GitHub URL',
+  portfolioUrl: 'Portfolio URL',
+  photoFile: 'Candidate Photo',
+  tenthSchoolName: '10th School Name',
+  tenthBoard: '10th Board',
+  tenthPassingYear: '10th Passing Year',
+  tenthScore: '10th Score',
+  tenthScoreType: '10th Score Type',
+  twelfthInstitutionName: '12th / Diploma Institution',
+  twelfthBoard: '12th / Diploma Board',
+  twelfthPassingYear: '12th / Diploma Passing Year',
+  twelfthScore: '12th / Diploma Score',
+  twelfthScoreType: '12th / Diploma Score Type',
+  ugCollegeName: 'UG College Name',
+  ugUniversity: 'UG University',
+  ugDegree: 'UG Degree',
+  ugBranch: 'UG Branch',
+  ugCgpa: 'UG CGPA',
+  ugPassingYear: 'UG Passing Year',
+  pgCollegeName: 'PG College Name',
+  pgUniversity: 'PG University',
+  pgDegree: 'PG Degree',
+  pgBranch: 'PG Branch',
+  pgCgpa: 'PG CGPA',
+  pgPassingYear: 'PG Passing Year',
+  currentBacklogs: 'Current Backlogs',
+  historyOfBacklogs: 'History of Backlogs',
+  academicGap: 'Academic Gap',
+  resumeFile: 'Resume',
+  programmingLanguages: 'Programming Languages',
+  frontendSkills: 'Frontend Skills',
+  backendSkills: 'Backend Skills',
+  databaseSkills: 'Database Skills',
+  cloudSkills: 'Cloud Skills',
+  devopsSkills: 'DevOps Skills',
+  aiMlSkills: 'AI/ML Skills',
+  customSkills: 'Custom Skills',
+  frameworksKnown: 'Frameworks Known',
+  openSourceContributions: 'Open Source Contributions',
+  certifications: 'Certifications',
+  leetcodeUrl: 'LeetCode URL',
+  hackerrankUrl: 'HackerRank URL',
+  codechefUrl: 'CodeChef URL',
+  codeforcesUrl: 'Codeforces URL',
+  title: 'Project Title',
+  techStack: 'Technology Stack',
+  duration: 'Duration',
+  role: 'Role',
+  liveUrl: 'Live Demo URL',
+  description: 'Description',
+  companyName: 'Company Name',
+  designation: 'Designation',
+  projects: 'Project',
+  internships: 'Internship Experience',
+  workExperiences: 'Work Experience',
+  problemSolvingRating: 'Problem Solving Rating',
+  preferredDomain: 'Preferred Domain',
+  preferredWorkMode: 'Preferred Work Mode',
+  availableJoiningDate: 'Available Joining Date',
+  declarationAccepted: 'Candidate Declaration',
+  digitalSignature: 'Digital Signature',
+}
+
+function sectionForFieldPath(path: string): number {
+  const field = path.split('.')[0]
+  const section = SECTION_FIELDS.findIndex((fields) => fields.includes(field as keyof ApplicationFormValues))
+  return section < 0 ? 7 : section + 1
+}
+
+function labelForFieldPath(path: string): string {
+  const parts = path.split('.')
+  const label = FIELD_LABELS[parts[0]] || parts[0]
+  if (parts[0] === 'projects' && parts.length > 2) {
+    return `Project ${Number(parts[1]) + 1} · ${FIELD_LABELS[parts[2]] || parts[2]}`
+  }
+  if ((parts[0] === 'internships' || parts[0] === 'workExperiences') && parts.length > 2) {
+    return `${parts[0] === 'internships' ? 'Internship' : 'Work Experience'} ${Number(parts[1]) + 1} · ${FIELD_LABELS[parts[2]] || parts[2]}`
+  }
+  return label
+}
 
 interface ApplicationWizardProps {
   onDirtyChange?: (dirty: boolean) => void
@@ -157,17 +276,24 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
   const navigate = useNavigate()
   const { toast } = useToast()
   const [currentStep, setCurrentStep] = useState(1)
-  const [completedSteps, setCompletedSteps] = useState<number[]>([])
+  const [isApplicationStarted, setIsApplicationStarted] = useState(false)
+  const [draftApplicationId, setDraftApplicationId] = useState<string | null>(null)
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null)
   const [hasRestoredDraft, setHasRestoredDraft] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
+  const [isCreatingDraft, setIsCreatingDraft] = useState(false)
+  const [formZeroError, setFormZeroError] = useState<string | null>(null)
+  const [submissionIssues, setSubmissionIssues] = useState<
+    { path: string; label: string; message: string; section: number }[]
+  >([])
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [showResetConfirm, setShowResetConfirm] = useState(false)
 
   const form = useForm<ApplicationFormValues>({
     resolver: zodResolver(fullApplicationSchema),
     defaultValues: DEFAULT_VALUES,
-    mode: 'onBlur',
+    mode: 'onSubmit',
+    reValidateMode: 'onSubmit',
   })
 
   const watchedValues = form.watch()
@@ -189,11 +315,15 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
           ...parsed.values,
           submissionDate: todayIsoDate(),
         })
-        if (typeof parsed.currentStep === 'number') {
-          setCurrentStep(Math.min(Math.max(parsed.currentStep, 1), 6))
-        }
-        if (Array.isArray(parsed.completedSteps)) {
-          setCompletedSteps(parsed.completedSteps)
+        if (parsed.draftApplicationId) {
+          setDraftApplicationId(String(parsed.draftApplicationId))
+          setIsApplicationStarted(true)
+          if (typeof parsed.currentStep === 'number') {
+            setCurrentStep(Math.min(Math.max(parsed.currentStep, 1), 7))
+          }
+        } else if (typeof parsed.currentStep === 'number' && parsed.currentStep >= 2) {
+          setIsApplicationStarted(true)
+          setCurrentStep(parsed.currentStep === 7 ? 7 : Math.min(parsed.currentStep - 1, 7))
         }
         if (parsed.savedAt) setLastSavedAt(parsed.savedAt)
         setHasRestoredDraft(true)
@@ -228,7 +358,8 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
           JSON.stringify({
             values,
             currentStep,
-            completedSteps,
+            draftApplicationId,
+            isApplicationStarted,
             savedAt,
           })
         )
@@ -253,7 +384,8 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
             JSON.stringify({
               values: lightweight,
               currentStep,
-              completedSteps,
+              draftApplicationId,
+              isApplicationStarted,
               savedAt,
             })
           )
@@ -271,7 +403,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
         }
       }
     },
-    [completedSteps, currentStep, form, toast]
+    [currentStep, draftApplicationId, form, isApplicationStarted, toast]
   )
 
   // Debounced auto-save every 1.2s after changes
@@ -288,52 +420,37 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
     [watchedValues]
   )
 
-  const validateStep = async (stepNumber: number): Promise<boolean> => {
-    const schema = STEP_SCHEMAS[stepNumber - 1]
-    const values = form.getValues()
-    const fields = STEP_FIELD_MAP[stepNumber] || []
-
-    // Clear prior errors for this step's fields
-    fields.forEach((f) => form.clearErrors(f))
-
-    const parsed = schema.safeParse(values)
+  const handleFormZeroContinue = async () => {
+    setFormZeroError(null)
+    form.clearErrors()
+    const parsed = formZeroSchema.safeParse(form.getValues())
     if (!parsed.success) {
       parsed.error.issues.forEach((issue) => {
-        const path = issue.path.join('.') as keyof ApplicationFormValues
+        const path = issue.path.join('.') as FieldPath<ApplicationFormValues>
         form.setError(path, { type: 'manual', message: issue.message })
       })
-      toast({
-        type: 'error',
-        title: `Please review Step ${stepNumber}`,
-        description:
-          parsed.error.issues[0]?.message || 'Some required fields need attention.',
-      })
-      return false
+      return
     }
 
-    // Step 1 unique email & mobile check in local registry
-    if (stepNumber === 1) {
-      const dupMsg = checkLocalDuplicate(values.email, values.mobileNumber)
-      if (dupMsg) {
-        if (dupMsg.toLowerCase().includes('email')) {
-          form.setError('email', { type: 'manual', message: dupMsg })
-        } else {
-          form.setError('mobileNumber', { type: 'manual', message: dupMsg })
-        }
-        toast({ type: 'error', title: 'Duplicate Entry Detected', description: dupMsg })
-        return false
-      }
+    setIsCreatingDraft(true)
+    try {
+      const applicationId = await createApplicationDraft(parsed.data)
+      setDraftApplicationId(applicationId)
+      setIsApplicationStarted(true)
+      setCurrentStep(1)
+      setSubmissionIssues([])
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'Could not create your draft application.'
+      setFormZeroError(message)
+    } finally {
+      setIsCreatingDraft(false)
     }
-
-    return true
   }
 
-  const handleNext = async () => {
-    const valid = await validateStep(currentStep)
-    if (!valid) return
-
-    setCompletedSteps((prev) => Array.from(new Set([...prev, currentStep])))
-    setCurrentStep((prev) => Math.min(prev + 1, 6))
+  const handleNext = () => {
+    setCurrentStep((prev) => Math.min(prev + 1, WIZARD_STEPS.length))
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -342,34 +459,67 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
-  const handleJumpStep = async (targetStep: number) => {
-    if (targetStep === currentStep) return
-    if (targetStep < currentStep || completedSteps.includes(targetStep)) {
-      setCurrentStep(targetStep)
-      window.scrollTo({ top: 0, behavior: 'smooth' })
-      return
+  const handleJumpStep = (targetStep: number) => {
+    if (targetStep === WIZARD_STEPS.length && submissionIssues.length > 0) {
+      const parsed = fullApplicationSchema.safeParse(form.getValues())
+      if (parsed.success) {
+        setSubmissionIssues([])
+      } else {
+        const refreshedIssues = new Map<
+          string,
+          { path: string; label: string; message: string; section: number }
+        >()
+        parsed.error.issues.forEach((issue) => {
+          const path = issue.path.join('.')
+          if (!refreshedIssues.has(path)) {
+            refreshedIssues.set(path, {
+              path,
+              label: labelForFieldPath(path),
+              message: issue.message,
+              section: sectionForFieldPath(path),
+            })
+          }
+        })
+        setSubmissionIssues(Array.from(refreshedIssues.values()))
+      }
     }
-    const valid = await validateStep(currentStep)
-    if (valid) {
-      setCompletedSteps((prev) => Array.from(new Set([...prev, currentStep])))
-      setCurrentStep(targetStep)
-      window.scrollTo({ top: 0, behavior: 'smooth' })
-    }
+    setCurrentStep(targetStep)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
   const handleFinalSubmit = async () => {
     setSubmitError(null)
-    for (let s = 1; s <= 6; s++) {
-      const ok = await validateStep(s)
-      if (!ok) {
-        setCurrentStep(s)
-        return
-      }
+    form.clearErrors()
+    const values = form.getValues()
+    const parsed = fullApplicationSchema.safeParse(values)
+    if (!parsed.success) {
+      const uniqueIssues = new Map<
+        string,
+        { path: string; label: string; message: string; section: number }
+      >()
+      parsed.error.issues.forEach((issue) => {
+        const path = issue.path.join('.')
+        if (!uniqueIssues.has(path)) {
+          uniqueIssues.set(path, {
+            path,
+            label: labelForFieldPath(path),
+            message: issue.message,
+            section: sectionForFieldPath(path),
+          })
+        }
+        form.setError(path as FieldPath<ApplicationFormValues>, {
+          type: 'manual',
+          message: issue.message,
+        })
+      })
+      setSubmissionIssues(Array.from(uniqueIssues.values()))
+      setCurrentStep(WIZARD_STEPS.length)
+      return
     }
 
     setIsSubmitting(true)
     try {
-      const result = await submitApplication(form.getValues())
+      const result = await submitApplication(values, draftApplicationId || undefined)
       localStorage.removeItem(DRAFT_STORAGE_KEY)
       sessionStorage.setItem(LAST_SUBMISSION_KEY, JSON.stringify(result))
       onDirtyChange?.(false)
@@ -397,7 +547,10 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
     localStorage.removeItem(DRAFT_STORAGE_KEY)
     form.reset({ ...DEFAULT_VALUES, submissionDate: todayIsoDate() })
     setCurrentStep(1)
-    setCompletedSteps([])
+    setIsApplicationStarted(false)
+    setDraftApplicationId(null)
+    setSubmissionIssues([])
+    setFormZeroError(null)
     setLastSavedAt(null)
     setHasRestoredDraft(false)
     setShowResetConfirm(false)
@@ -405,212 +558,304 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
   }
 
   const activeMeta = WIZARD_STEPS[currentStep - 1]
+  const sectionStatuses = SECTION_SCHEMAS.map((schema, index) => {
+    if (schema.safeParse(watchedValues).success) return 'Completed'
+    const fields = SECTION_FIELDS[index]
+    const touched = fields.some(
+      (field) =>
+        JSON.stringify(watchedValues[field]) !== JSON.stringify(DEFAULT_VALUES[field])
+    )
+    return touched ? 'Partially Completed' : 'Not Started'
+  })
+  const handleGoFixIssues = () => {
+    const firstIssue = submissionIssues[0]
+    if (!firstIssue) return
+    handleJumpStep(firstIssue.section)
+    window.setTimeout(() => {
+      const target = Array.from(document.querySelectorAll<HTMLElement>('[name]')).find(
+        (element) => element.getAttribute('name') === firstIssue.path
+      )
+      let parent: HTMLElement | null | undefined = target
+      while (parent) {
+        if (parent instanceof HTMLDetailsElement) parent.open = true
+        parent = parent.parentElement
+      }
+      const fallback = document.getElementById(`application-step-${firstIssue.section}`)
+      const element = target || fallback
+      element?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      target?.focus({ preventScroll: true })
+    }, 250)
+  }
 
   return (
     <div className="space-y-6">
-      {/* Sticky Progress Tracker */}
-      <div className="sticky top-[68px] z-30 glass-panel rounded-2xl p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <Badge variant="default">
-                Step {currentStep} of {WIZARD_STEPS.length}
-              </Badge>
-              <span className="font-display text-sm sm:text-base font-bold text-foreground">
-                {activeMeta.title}
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground mt-0.5">{activeMeta.description}</p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {lastSavedAt && (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                <Clock className="h-3 w-3" />
-                Auto-saved {lastSavedAt}
-              </span>
-            )}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => persistDraft(true)}
-            >
-              <Save className="h-3.5 w-3.5" />
-              Save Draft
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setShowResetConfirm(true)}
-              title="Reset Draft"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-        </div>
-
-        {/* Completion Meter */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="text-muted-foreground">Overall Completion</span>
-            <span className="font-semibold text-[#3B82F6]">{completionPercentage}%</span>
-          </div>
-          <Progress value={completionPercentage} />
-        </div>
-
-        {/* Step Pills */}
-        <div className="mt-4 grid grid-cols-6 gap-1.5">
-          {WIZARD_STEPS.map((step) => {
-            const isActive = step.id === currentStep
-            const isDone = completedSteps.includes(step.id)
-            return (
-              <button
-                key={step.id}
-                type="button"
-                onClick={() => handleJumpStep(step.id)}
-                className={cn(
-                  'group flex flex-col items-center rounded-xl border px-1.5 py-2 text-center transition-all',
-                  isActive
-                    ? 'border-[#3B82F6] bg-[#3B82F6]/15 text-foreground shadow-sm'
-                    : isDone
-                    ? 'border-emerald-500/40 bg-emerald-500/10 text-foreground'
-                    : 'border-border/60 bg-background/40 text-muted-foreground hover:text-foreground'
-                )}
-              >
-                <span
-                  className={cn(
-                    'flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-bold',
-                    isActive
-                      ? 'bg-[#3B82F6] text-white'
-                      : isDone
-                      ? 'bg-[#10B981] text-white'
-                      : 'bg-muted text-muted-foreground'
-                  )}
-                >
-                  {isDone && !isActive ? <Check className="h-3 w-3" /> : step.id}
-                </span>
-                <span className="mt-1 hidden sm:block truncate w-full text-[11px] font-medium">
-                  {step.shortTitle}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-      </div>
-
-      {/* Draft Restored / Environment Notice */}
       {hasRestoredDraft && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-3 text-xs sm:text-sm">
           <span>
-            Saved draft restored from your browser session. Re-attach photo/resume if they were
-            cleared by browser storage limits.
+            Your saved application has been restored. Re-attach your photo or resume if needed.
           </span>
           <button
             type="button"
             onClick={() => setHasRestoredDraft(false)}
-            className="text-xs font-semibold underline shrink-0"
+            className="shrink-0 text-xs font-semibold underline"
           >
             Dismiss
           </button>
         </div>
       )}
 
-      {!isLiveBackendConfigured() && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-700 dark:text-amber-300">
-          <ShieldCheck className="h-4 w-4 shrink-0" />
-          <span>
-            Running in local evaluation mode (all validations, PDF receipt &amp; Recruiter Dashboard
-            active). Set <code className="font-mono">VITE_GOOGLE_SCRIPT_URL</code> in{' '}
-            <code className="font-mono">.env</code> to connect live Google Sheets &amp; Drive.
-          </span>
-        </div>
-      )}
-
-      {/* Active Step Form Container */}
-      <form
-        onSubmit={(e) => e.preventDefault()}
-        className="glass-card rounded-3xl p-5 sm:p-8"
-        noValidate
-      >
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={currentStep}
-            initial={{ opacity: 0, x: 12 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={{ opacity: 0, x: -12 }}
-            transition={{ duration: 0.2 }}
-          >
-            {currentStep === 1 && <Step1PersonalInfo form={form} />}
-            {currentStep === 2 && <Step2AcademicDetails form={form} />}
-            {currentStep === 3 && <Step3TechnicalSkills form={form} />}
-            {currentStep === 4 && <Step4Projects form={form} />}
-            {currentStep === 5 && <Step5Experience form={form} />}
-            {currentStep === 6 && <Step7Declaration form={form} />}
-          </motion.div>
-        </AnimatePresence>
-
-        {submitError && (
-          <div className="mt-6 flex items-start gap-2.5 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
-            <AlertTriangle className="h-5 w-5 shrink-0 mt-0.5" />
-            <span>{submitError}</span>
-          </div>
-        )}
-
-        {/* Navigation Footer */}
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-border/70 pt-6">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handlePrev}
-            disabled={currentStep === 1 || isSubmitting}
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Previous Step
-          </Button>
-
-          <div className="text-xs text-muted-foreground hidden sm:block">
-            {PROGRAM_INFO.company} • {PROGRAM_INFO.shortPosition}
-          </div>
-
-          {currentStep < 6 ? (
-            <Button type="button" onClick={handleNext}>
-              Save &amp; Continue
-              <ArrowRight className="h-4 w-4" />
-            </Button>
-          ) : (
-            <Button
-              type="button"
-              variant="emerald"
-              size="lg"
-              disabled={isSubmitting}
-              onClick={handleFinalSubmit}
-              className="min-w-[210px]"
-            >
-              {isSubmitting ? (
+      {!isApplicationStarted ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault()
+            void handleFormZeroContinue()
+          }}
+          onChange={(event) => {
+            const fieldName = (event.target as HTMLInputElement).name
+            if (
+              fieldName === 'fullName' ||
+              fieldName === 'email' ||
+              fieldName === 'mobileNumber'
+            ) {
+              form.clearErrors(fieldName)
+            }
+            setFormZeroError(null)
+          }}
+          className="glass-card mx-auto max-w-2xl rounded-3xl p-6 sm:p-10"
+          noValidate
+        >
+          <FormZero form={form} />
+          {formZeroError && (
+            <p role="alert" className="mt-5 rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+              {formZeroError}
+            </p>
+          )}
+          <div className="mt-8 flex justify-end border-t border-border/70 pt-6">
+            <Button type="submit" size="lg" disabled={isCreatingDraft}>
+              {isCreatingDraft ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  Submitting Application...
+                  Creating your draft...
                 </>
               ) : (
                 <>
-                  <Send className="h-4 w-4" />
-                  Submit Application
+                  Continue Application
+                  <ArrowRight className="h-4 w-4" />
                 </>
               )}
             </Button>
-          )}
-        </div>
-      </form>
+          </div>
+        </form>
+      ) : (
+        <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
+          <aside className="rounded-3xl bg-[#E0F2FE] p-4 sm:p-5 lg:sticky lg:top-24">
+            <div className="space-y-4 border-b border-blue-200 pb-5">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">
+                  Profile Completion
+                </p>
+                <div className="mt-1 flex items-baseline justify-between">
+                  <span className="font-display text-3xl font-extrabold text-slate-900">
+                    {completionPercentage}%
+                  </span>
+                  {draftApplicationId && (
+                    <span className="text-right text-[10px] font-medium text-slate-600">
+                      Draft ID
+                      <span className="block font-mono text-slate-800">{draftApplicationId}</span>
+                    </span>
+                  )}
+                </div>
+                <Progress value={completionPercentage} className="mt-2 bg-white/70" />
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                <span>Application sections</span>
+                {lastSavedAt && (
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="h-3 w-3" />
+                    Saved {lastSavedAt}
+                  </span>
+                )}
+              </div>
+            </div>
 
-      {/* Reset Draft Confirmation Modal */}
+            <nav
+              aria-label="Application sections"
+              role="tablist"
+              aria-orientation="vertical"
+              className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-1"
+            >
+              {WIZARD_STEPS.map((step) => {
+                const isActive = step.id === currentStep
+                const status = sectionStatuses[step.id - 1]
+                return (
+                  <button
+                    key={step.id}
+                    id={`application-tab-${step.id}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    aria-controls={`application-step-${step.id}`}
+                    onClick={() => handleJumpStep(step.id)}
+                    className={cn(
+                      'flex min-h-[56px] items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors',
+                      isActive
+                        ? 'bg-[#3B82F6] text-white shadow-sm'
+                        : 'bg-[#E0F2FE] text-slate-700 hover:bg-white/75'
+                    )}
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold">{step.title}</span>
+                      <span className={cn('mt-0.5 block truncate text-[11px]', isActive ? 'text-blue-50' : 'text-slate-600')}>
+                        {step.description}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[10px] font-medium opacity-80">
+                      {status}
+                    </span>
+                  </button>
+                )
+              })}
+            </nav>
+
+            <div className="mt-4 flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="flex-1 border-blue-200 bg-white/70"
+                onClick={() => persistDraft(true)}
+              >
+                <Save className="h-3.5 w-3.5" />
+                Save Draft
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-slate-600"
+                onClick={() => setShowResetConfirm(true)}
+                title="Reset Draft"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          </aside>
+
+          <form
+            onSubmit={(event) => event.preventDefault()}
+            onChange={(event) => {
+              const fieldName = (event.target as HTMLInputElement).name
+              if (fieldName) form.clearErrors(fieldName as FieldPath<ApplicationFormValues>)
+            }}
+            className="glass-card min-w-0 rounded-3xl p-5 sm:p-8"
+            noValidate
+          >
+            <div className="mb-6 flex flex-wrap items-start justify-between gap-3 border-b border-border/70 pb-5">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-wide text-[#3B82F6]">
+                  Section {currentStep} of {WIZARD_STEPS.length}
+                </p>
+                <h2 className="mt-1 font-display text-2xl font-bold text-foreground">
+                  {activeMeta.title}
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">{activeMeta.description}</p>
+              </div>
+              {sectionStatuses[currentStep - 1] && (
+                <span className="rounded-full bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-800">
+                  {sectionStatuses[currentStep - 1]}
+                </span>
+              )}
+            </div>
+
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={currentStep}
+                id={`application-step-${currentStep}`}
+                role="tabpanel"
+                aria-labelledby={`application-tab-${currentStep}`}
+                tabIndex={-1}
+                initial={{ opacity: 0, x: 12 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: -12 }}
+                transition={{ duration: 0.2 }}
+              >
+                {currentStep === 1 && <Step1PersonalInfo form={form} />}
+                {currentStep === 2 && <Step2AcademicDetails form={form} />}
+                {currentStep === 3 && <Step3TechnicalSkills form={form} />}
+                {currentStep === 4 && <Step4Projects form={form} />}
+                {currentStep === 5 && <Step5Experience form={form} />}
+                {currentStep === 6 && <Step6Assessment form={form} />}
+                {currentStep === 7 && (
+                  <Step7Declaration
+                    form={form}
+                    onEditSection={handleJumpStep}
+                    submissionIssues={submissionIssues}
+                    onGoFixIssues={handleGoFixIssues}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+
+            {submitError && (
+              <div className="mt-6 flex items-start gap-2.5 rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+                <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+                <span>{submitError}</span>
+              </div>
+            )}
+
+            <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-border/70 pt-6">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handlePrev}
+                disabled={currentStep === 1 || isSubmitting}
+              >
+                <ArrowLeft className="h-4 w-4" />
+                Previous
+              </Button>
+
+              <span className="hidden text-xs text-muted-foreground sm:block">
+                {PROGRAM_INFO.company} • {PROGRAM_INFO.shortPosition}
+              </span>
+
+              {currentStep < WIZARD_STEPS.length ? (
+                <Button type="button" onClick={handleNext}>
+                  Continue
+                  <ArrowRight className="h-4 w-4" />
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  variant="emerald"
+                  size="lg"
+                  disabled={isSubmitting}
+                  onClick={() => void handleFinalSubmit()}
+                  className="min-w-[210px]"
+                >
+                  {isSubmitting ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      Submitting Application...
+                    </>
+                  ) : (
+                    <>
+                      <Send className="h-4 w-4" />
+                      Submit Application
+                    </>
+                  )}
+                </Button>
+              )}
+            </div>
+          </form>
+        </div>
+      )}
+
       <Dialog open={showResetConfirm} onOpenChange={setShowResetConfirm}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Discard current draft?</DialogTitle>
             <DialogDescription>
-              This will clear all saved progress and reset all 6 steps of your GET-G3 application.
+              This clears saved progress in this browser and starts a fresh application.
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2 pt-2">

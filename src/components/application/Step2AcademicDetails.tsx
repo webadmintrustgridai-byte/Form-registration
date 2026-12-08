@@ -24,6 +24,7 @@ export function Step2AcademicDetails({ form }: StepProps) {
   const {
     register,
     setValue,
+    clearErrors,
     watch,
     formState: { errors },
   } = form
@@ -76,8 +77,9 @@ export function Step2AcademicDetails({ form }: StepProps) {
           size: file.size,
           base64,
         },
-        { shouldValidate: true, shouldDirty: true }
+        { shouldValidate: false, shouldDirty: true }
       )
+      clearErrors('resumeFile')
       toast({
         type: 'success',
         title: 'Resume Processed',
@@ -94,8 +96,11 @@ export function Step2AcademicDetails({ form }: StepProps) {
   return (
     <div className="space-y-6">
       {/* 10th Education */}
-      <div className="rounded-2xl border border-border/70 bg-muted/20 p-5 space-y-4">
-        <h3 className="font-display text-base font-semibold">10th Education</h3>
+      <details className="rounded-2xl border border-border/70 bg-muted/20">
+        <summary className="cursor-pointer px-5 py-4 font-display text-base font-semibold">
+          10th Details
+        </summary>
+        <div className="border-t border-border/70 p-5">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <FieldWrapper
             label="School Name"
@@ -128,11 +133,12 @@ export function Step2AcademicDetails({ form }: StepProps) {
             <div className="flex gap-1.5">
               <Select
                 value={tenthScoreType}
-                onValueChange={(val) =>
+                onValueChange={(val) => {
+                  clearErrors('tenthScore')
                   setValue('tenthScoreType', val as 'Percentage' | 'CGPA', {
-                    shouldValidate: true,
+                    shouldValidate: false,
                   })
-                }
+                }}
               >
                 <SelectTrigger className="w-[105px] shrink-0">
                   <SelectValue />
@@ -151,11 +157,15 @@ export function Step2AcademicDetails({ form }: StepProps) {
             </div>
           </FieldWrapper>
         </div>
-      </div>
+        </div>
+      </details>
 
       {/* 12th / Diploma */}
-      <div className="rounded-2xl border border-border/70 bg-muted/20 p-5 space-y-4">
-        <h3 className="font-display text-base font-semibold">12th / Diploma</h3>
+      <details className="rounded-2xl border border-border/70 bg-muted/20">
+        <summary className="cursor-pointer px-5 py-4 font-display text-base font-semibold">
+          12th / Diploma Details
+        </summary>
+        <div className="border-t border-border/70 p-5">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <FieldWrapper
             label="Institution Name"
@@ -191,11 +201,12 @@ export function Step2AcademicDetails({ form }: StepProps) {
             <div className="flex gap-1.5">
               <Select
                 value={twelfthScoreType}
-                onValueChange={(val) =>
+                onValueChange={(val) => {
+                  clearErrors('twelfthScore')
                   setValue('twelfthScoreType', val as 'Percentage' | 'CGPA', {
-                    shouldValidate: true,
+                    shouldValidate: false,
                   })
-                }
+                }}
               >
                 <SelectTrigger className="w-[105px] shrink-0">
                   <SelectValue />
@@ -214,11 +225,15 @@ export function Step2AcademicDetails({ form }: StepProps) {
             </div>
           </FieldWrapper>
         </div>
-      </div>
+        </div>
+      </details>
 
       {/* Undergraduate Degree */}
-      <div className="rounded-2xl border border-border/70 bg-muted/20 p-5 space-y-4">
-        <h3 className="font-display text-base font-semibold">Undergraduate Degree</h3>
+      <details className="rounded-2xl border border-border/70 bg-muted/20">
+        <summary className="cursor-pointer px-5 py-4 font-display text-base font-semibold">
+          UG Details
+        </summary>
+        <div className="border-t border-border/70 p-5">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <FieldWrapper label="College Name" required error={errors.ugCollegeName?.message}>
             <Input placeholder="e.g. NIT Karnataka" {...register('ugCollegeName')} />
@@ -263,15 +278,15 @@ export function Step2AcademicDetails({ form }: StepProps) {
             />
           </FieldWrapper>
         </div>
-      </div>
+        </div>
+      </details>
 
       {/* Postgraduate Degree (Optional) */}
-      <div className="rounded-2xl border border-border/70 bg-muted/10 p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="font-display text-base font-semibold">
-            Postgraduate Degree <span className="text-xs font-normal text-muted-foreground">(Optional)</span>
-          </h3>
-        </div>
+      <details className="rounded-2xl border border-border/70 bg-muted/10">
+        <summary className="cursor-pointer px-5 py-4 font-display text-base font-semibold">
+          Postgraduate Degree <span className="text-xs font-normal text-muted-foreground">(Optional)</span>
+        </summary>
+        <div className="border-t border-border/70 p-5">
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <FieldWrapper label="College Name" error={errors.pgCollegeName?.message}>
             <Input placeholder="Optional" {...register('pgCollegeName')} />
@@ -304,7 +319,8 @@ export function Step2AcademicDetails({ form }: StepProps) {
             />
           </FieldWrapper>
         </div>
-      </div>
+        </div>
+      </details>
 
       {/* Backlogs & Gap */}
       <div className="grid gap-4 sm:grid-cols-3">
@@ -331,7 +347,7 @@ export function Step2AcademicDetails({ form }: StepProps) {
             value={historyOfBacklogs}
             onValueChange={(val) =>
               setValue('historyOfBacklogs', val as 'No' | 'Yes', {
-                shouldValidate: true,
+                shouldValidate: false,
                 shouldDirty: true,
               })
             }
@@ -355,7 +371,7 @@ export function Step2AcademicDetails({ form }: StepProps) {
             value={academicGap}
             onValueChange={(val) =>
               setValue('academicGap', val as 'No' | 'Yes', {
-                shouldValidate: true,
+                shouldValidate: false,
                 shouldDirty: true,
               })
             }
@@ -434,7 +450,7 @@ export function Step2AcademicDetails({ form }: StepProps) {
                   className="text-destructive hover:text-destructive"
                   onClick={() => {
                     setValue('resumeFile', null, {
-                      shouldValidate: true,
+                      shouldValidate: false,
                       shouldDirty: true,
                     })
                     setUploadProgress(0)

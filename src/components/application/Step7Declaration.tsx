@@ -1,80 +1,217 @@
 import { UseFormReturn } from 'react-hook-form'
-import { CheckCircle2, FileCheck2, ShieldCheck } from 'lucide-react'
+import { FileCheck2, ShieldCheck } from 'lucide-react'
 import { ApplicationFormValues } from '@/types/application'
 import { PROGRAM_INFO } from '@/lib/constants'
 import { FieldWrapper } from '@/components/application/FieldWrapper'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 
 interface StepProps {
   form: UseFormReturn<ApplicationFormValues>
+  onEditSection: (section: number) => void
+  submissionIssues: {
+    path: string
+    label: string
+    message: string
+    section: number
+  }[]
+  onGoFixIssues: () => void
 }
 
-export function Step7Declaration({ form }: StepProps) {
+export function Step7Declaration({
+  form,
+  onEditSection,
+  submissionIssues,
+  onGoFixIssues,
+}: StepProps) {
   const {
     register,
     watch,
     setValue,
+    clearErrors,
     formState: { errors },
   } = form
 
   const values = watch()
   const declarationAccepted = watch('declarationAccepted')
   const digitalSignature = watch('digitalSignature')
+  const reviewSections = [
+    {
+      title: 'Personal Details',
+      section: 1,
+      details: [
+        values.fullName || 'Name not provided',
+        values.email || 'Email not provided',
+        values.mobileNumber || 'Mobile number not provided',
+        values.gender || 'Gender not provided',
+        values.dateOfBirth || 'Date of birth not provided',
+        values.alternateMobileNumber
+          ? `Alternate mobile: ${values.alternateMobileNumber}`
+          : 'No alternate mobile number',
+        values.currentAddress || 'Current address not provided',
+        values.permanentAddress
+          ? `Permanent address: ${values.permanentAddress}`
+          : 'Permanent address same as current',
+        [values.city, values.state, values.country, values.pincode].filter(Boolean).join(', ') ||
+          'Location not provided',
+        values.linkedinUrl || 'LinkedIn profile not provided',
+        values.githubUrl || 'GitHub profile not provided',
+        values.portfolioUrl || 'No portfolio URL',
+        values.photoFile ? `Photo: ${values.photoFile.fileName}` : 'Photo not attached',
+      ],
+    },
+    {
+      title: 'Academic Details',
+      section: 2,
+      details: [
+        `${        values.tenthSchoolName || '10th school not provided'} • ${values.tenthBoard || 'Board not provided'} • ${values.tenthPassingYear || 'Year not provided'}`,
+        `${values.twelfthInstitutionName || '12th / Diploma institution not provided'} • ${values.twelfthBoard || 'Board not provided'} • ${values.twelfthPassingYear || 'Year not provided'}`,
+        values.ugDegree && values.ugBranch
+          ? `${values.ugDegree}, ${values.ugBranch}`
+          : 'Undergraduate degree not provided',
+        values.ugCollegeName || 'College not provided',
+        values.ugUniversity || 'University not provided',
+        values.ugCgpa !== undefined ? `CGPA: ${values.ugCgpa}` : 'CGPA not provided',
+        values.ugPassingYear ? `UG passing year: ${values.ugPassingYear}` : 'UG passing year not provided',
+        values.pgDegree ? `Postgraduate: ${values.pgDegree} • ${values.pgCollegeName || ''}` : 'No postgraduate degree',
+        `Current backlogs: ${values.currentBacklogs}`,
+        `History of backlogs: ${values.historyOfBacklogs}`,
+        `Academic gap: ${values.academicGap}`,
+        values.resumeFile ? `Resume: ${values.resumeFile.fileName}` : 'Resume not attached',
+      ],
+    },
+    {
+      title: 'Skills',
+      section: 3,
+      details: [
+        `Programming languages: ${values.programmingLanguages?.join(', ') || 'None selected'}`,
+        `Frontend: ${values.frontendSkills?.join(', ') || 'None selected'}`,
+        `Backend: ${values.backendSkills?.join(', ') || 'None selected'}`,
+        `Databases: ${values.databaseSkills?.join(', ') || 'None selected'}`,
+        `Cloud: ${values.cloudSkills?.join(', ') || 'None selected'}`,
+        `DevOps: ${values.devopsSkills?.join(', ') || 'None selected'}`,
+        `AI/ML: ${values.aiMlSkills?.join(', ') || 'None selected'}`,
+        `Custom skills: ${values.customSkills?.join(', ') || 'None'}`,
+        `Frameworks: ${values.frameworksKnown || 'None provided'}`,
+        `Certifications: ${values.certifications || 'None provided'}`,
+      ],
+    },
+    {
+      title: 'Projects',
+      section: 4,
+      details: values.projects?.length
+        ? values.projects.map((project, index) =>
+            [
+              `Project ${index + 1}: ${project.title || 'Untitled'}`,
+              project.techStack || 'Tech stack not provided',
+              project.duration || 'Duration not provided',
+              project.role || 'Role not provided',
+              project.githubUrl || '',
+              project.liveUrl || '',
+              project.description || 'Description not provided',
+            ]
+              .filter(Boolean)
+              .join(' • ')
+          )
+        : ['No projects added'],
+    },
+    {
+      title: 'Experience',
+      section: 5,
+      details: [
+        ...(values.internships?.length
+          ? values.internships.map((internship) =>
+              `Internship: ${internship.companyName} • ${internship.role} • ${internship.duration}`
+            )
+          : ['No prior internship experience']),
+        ...(values.workExperiences?.length
+          ? values.workExperiences.map((experience) =>
+              `Work: ${experience.companyName} • ${experience.designation} • ${experience.duration}`
+            )
+          : ['No prior work experience']),
+      ],
+    },
+    {
+      title: 'Assessment',
+      section: 6,
+      details: [
+        values.problemSolvingRating || 'Problem-solving rating not selected',
+        values.preferredDomain || 'Preferred domain not selected',
+        values.preferredWorkMode || 'Work mode not selected',
+        values.availableJoiningDate || 'Joining date not provided',
+      ],
+    },
+  ]
+  const groupedIssues = submissionIssues.reduce<Record<string, typeof submissionIssues>>(
+    (groups, issue) => {
+      const title = reviewSections.find((section) => section.section === issue.section)?.title || 'Review'
+      groups[title] = [...(groups[title] || []), issue]
+      return groups
+    },
+    {}
+  )
 
   return (
     <div className="space-y-6">
-      {/* Compact Application Summary */}
-      <div className="rounded-2xl border border-border/80 bg-muted/20 p-5 space-y-4">
-        <div className="flex items-center justify-between border-b border-border/60 pb-3">
-          <div className="flex items-center gap-2">
-            <FileCheck2 className="h-5 w-5 text-[#3B82F6]" />
-            <h3 className="font-display text-base font-semibold">
-              Pre-Submission Review Summary
-            </h3>
+      {submissionIssues.length > 0 && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <h3 className="font-display text-base font-bold">Please complete the following before submitting</h3>
+              <p className="mt-1 text-xs text-amber-800">
+                Total items to fix: {submissionIssues.length}
+              </p>
+            </div>
+            <Button type="button" size="sm" onClick={onGoFixIssues}>
+              Go Fix Issues
+            </Button>
           </div>
-          <Badge variant="emerald">Ready for Verification</Badge>
+          <div className="mt-4 space-y-4">
+            {Object.entries(groupedIssues).map(([title, issues]) => (
+              <div key={title}>
+                <h4 className="text-sm font-semibold">{title}</h4>
+                <ul className="mt-1 list-disc space-y-1 pl-5 text-xs">
+                  {issues.map((issue) => (
+                    <li key={issue.path}>
+                      {issue.label}: {issue.message}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
         </div>
+      )}
 
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 text-xs sm:text-sm">
-          <div>
-            <span className="text-muted-foreground block text-xs">Candidate Name</span>
-            <span className="font-semibold">{values.fullName || '—'}</span>
-          </div>
-          <div>
-            <span className="text-muted-foreground block text-xs">Email &amp; Mobile</span>
-            <span className="font-semibold">
-              {values.email || '—'} • {values.mobileNumber || '—'}
-            </span>
-          </div>
-          <div>
-            <span className="text-muted-foreground block text-xs">Undergraduate</span>
-            <span className="font-semibold">
-              {values.ugCollegeName || '—'} ({values.ugCgpa || '—'} CGPA)
-            </span>
-          </div>
-          <div>
-            <span className="text-muted-foreground block text-xs">Experience Entries</span>
-            <span className="font-semibold">
-              {(values.internships?.length || 0) + (values.workExperiences?.length || 0)} Entry(s)
-            </span>
-          </div>
-          <div>
-            <span className="text-muted-foreground block text-xs">Skills &amp; Projects</span>
-            <span className="font-semibold">
-              {values.programmingLanguages?.length || 0} Languages •{' '}
-              {values.projects?.length || 0} Project(s)
-            </span>
-          </div>
-          <div>
-            <span className="text-muted-foreground block text-xs">Attachments</span>
-            <span className="font-semibold flex items-center gap-1.5 text-[#10B981]">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Photo &amp; PDF Resume Attached
-            </span>
-          </div>
+      <div className="space-y-3">
+        <div className="flex items-center gap-2">
+          <FileCheck2 className="h-5 w-5 text-[#3B82F6]" />
+          <h3 className="font-display text-base font-semibold">Application Review Summary</h3>
         </div>
+        {reviewSections.map((section) => (
+          <section
+            key={section.title}
+            className="rounded-2xl border border-border/80 bg-muted/20 p-4 sm:p-5"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h4 className="font-display text-sm font-semibold">{section.title}</h4>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => onEditSection(section.section)}
+              >
+                Edit
+              </Button>
+            </div>
+            <ul className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
+              {section.details.map((detail, index) => (
+                <li key={`${section.title}-${index}`} className="break-words">{detail}</li>
+              ))}
+            </ul>
+          </section>
+        ))}
       </div>
 
       {/* Candidate Declaration Box */}
@@ -99,12 +236,13 @@ export function Step7Declaration({ form }: StepProps) {
         <label className="flex items-start gap-3 rounded-xl border border-border/80 bg-background/70 p-4 cursor-pointer">
           <Checkbox
             checked={Boolean(declarationAccepted)}
-            onCheckedChange={(checked) =>
+            onCheckedChange={(checked) => {
+              clearErrors('declarationAccepted')
               setValue('declarationAccepted', Boolean(checked), {
-                shouldValidate: true,
+                shouldValidate: false,
                 shouldDirty: true,
               })
-            }
+            }}
             className="mt-0.5"
           />
           <span className="text-xs sm:text-sm font-medium text-foreground">

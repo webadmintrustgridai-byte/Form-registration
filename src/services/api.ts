@@ -12,6 +12,7 @@ const RECRUITER_KEY =
 
 const LOCAL_SUBMISSIONS_KEY = 'trustgrid_local_submissions_v2'
 const LEGACY_SUBMISSIONS_KEY = 'trustgrid_local_submissions_v1'
+const LOCAL_DRAFT_IDS_KEY = 'trustgrid_local_draft_ids_v1'
 const RATE_LIMIT_KEY = 'trustgrid_last_submit_ts_v1'
 const RATE_LIMIT_WINDOW_MS = 15_000
 
@@ -64,6 +65,51 @@ export function checkLocalDuplicate(email: string, mobile: string): string | nul
     return 'An application with this mobile number has already been submitted.'
   }
   return null
+}
+
+export async function createApplicationDraft(details: {
+  fullName: string
+  email: string
+  mobileNumber: string
+}): Promise<string> {
+  const duplicate = checkLocalDuplicate(details.email, details.mobileNumber)
+  if (duplicate) throw new Error(duplicate)
+
+  if (isLiveBackendConfigured() && SCRIPT_URL) {
+    let response: Response
+    try {
+      response = await fetch(SCRIPT_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'createApplicationDraft', personalDetails: details }),
+      })
+    } catch {
+      throw new Error('Unable to create a draft with Google Sheets. Please try again.')
+    }
+
+    if (!response.ok) {
+      throw new Error(`Backend responded with status ${response.status}`)
+    }
+    const result = await response.json()
+    if (!result.success || !result.applicationId) {
+      throw new Error(result.message || 'The server could not create your draft.')
+    }
+    return String(result.applicationId)
+  }
+
+  const existingDrafts = JSON.parse(localStorage.getItem(LOCAL_DRAFT_IDS_KEY) || '[]') as {
+    applicationId: string
+  }[]
+  const existingIds = new Set([
+    ...getLocalSubmissions().map((candidate) => candidate.applicationId),
+    ...existingDrafts.map((draft) => draft.applicationId),
+  ])
+  const applicationId = generateUniqueApplicationId(existingIds)
+  localStorage.setItem(
+    LOCAL_DRAFT_IDS_KEY,
+    JSON.stringify([...existingDrafts, { applicationId, ...details }])
+  )
+  return applicationId
 }
 
 function sanitizePayload(values: ApplicationFormValues) {
@@ -202,7 +248,8 @@ function sanitizePayload(values: ApplicationFormValues) {
 }
 
 export async function submitApplication(
-  values: ApplicationFormValues
+  values: ApplicationFormValues,
+  draftApplicationId?: string
 ): Promise<SubmissionResult> {
   // Honeypot anti-spam check
   if (values.websiteTrap && values.websiteTrap.trim().length > 0) {
@@ -233,6 +280,7 @@ export async function submitApplication(
         },
         body: JSON.stringify({
           action: 'submitApplication',
+          draftApplicationId,
           payload: sanitized,
         }),
       })
@@ -291,7 +339,7 @@ export async function submitApplication(
 
   const allExisting = [...getLocalSubmissions(), ...SEEDED_DEMO_CANDIDATES]
   const idSet = new Set(allExisting.map((c) => c.applicationId))
-  const applicationId = generateUniqueApplicationId(idSet)
+  const applicationId = draftApplicationId || generateUniqueApplicationId(idSet)
   const timestamp = new Date().toISOString()
 
   const photoUrl = values.photoFile?.previewUrl || ''
@@ -307,6 +355,15 @@ export async function submitApplication(
     resumeUrl
   )
   saveLocalSubmission(localRecord)
+  if (draftApplicationId) {
+    const drafts = JSON.parse(localStorage.getItem(LOCAL_DRAFT_IDS_KEY) || '[]') as {
+      applicationId: string
+    }[]
+    localStorage.setItem(
+      LOCAL_DRAFT_IDS_KEY,
+      JSON.stringify(drafts.filter((draft) => draft.applicationId !== draftApplicationId))
+    )
+  }
   localStorage.setItem(RATE_LIMIT_KEY, String(Date.now()))
 
   return {
@@ -430,12 +487,9 @@ export async function deleteRecruiterCandidate(applicationId: string): Promise<v
 }
 
 export async function clearAllRecruiterCandidates(): Promise<void> {
-  localStorage.removeItem(LEGACY_SUBMISSIONS_KEY)
-  localStorage.removeItem(LOCAL_SUBMISSIONS_KEY)
-
   if (isLiveBackendConfigured() && SCRIPT_URL) {
     try {
-      await fetch(SCRIPT_URL, {
+      const response = await fetch(SCRIPT_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify({
@@ -443,8 +497,19 @@ export async function clearAllRecruiterCandidates(): Promise<void> {
           adminKey: RECRUITER_KEY,
         }),
       })
-    } catch {
-      // Ignore network errors on optional remote clear
+      if (!response.ok) {
+        throw new Error(`Backend responded with status ${response.status}`)
+      }
+      const result = await response.json()
+      if (!result.success) {
+        throw new Error(result.message || 'The server could not clear candidate records.')
+      }
+    } catch (error) {
+      if (error instanceof Error) throw error
+      throw new Error('Unable to clear candidate records from Google Sheets.')
     }
   }
+
+  localStorage.removeItem(LEGACY_SUBMISSIONS_KEY)
+  localStorage.removeItem(LOCAL_SUBMISSIONS_KEY)
 }

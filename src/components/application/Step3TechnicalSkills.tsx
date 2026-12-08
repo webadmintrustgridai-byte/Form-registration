@@ -37,6 +37,7 @@ export function Step3TechnicalSkills({ form }: StepProps) {
     register,
     watch,
     setValue,
+    clearErrors,
     formState: { errors },
   } = form
 
@@ -68,8 +69,9 @@ export function Step3TechnicalSkills({ form }: StepProps) {
       .map((s) => s.trim())
       .filter((s) => s.length > 0 && !customSkills.includes(s))
     if (entries.length > 0) {
+      clearErrors('customSkills')
       setValue('customSkills', [...customSkills, ...entries], {
-        shouldValidate: true,
+        shouldValidate: false,
         shouldDirty: true,
       })
     }
@@ -80,16 +82,17 @@ export function Step3TechnicalSkills({ form }: StepProps) {
     setValue(
       'customSkills',
       customSkills.filter((s) => s !== skill),
-      { shouldValidate: true, shouldDirty: true }
+      { shouldValidate: false, shouldDirty: true }
     )
   }
 
   const toggleArrayValue = (field: SkillFieldKey, item: string) => {
+    clearErrors(field)
     const current = watch(field) || []
     const next = current.includes(item)
       ? current.filter((v) => v !== item)
       : [...current, item]
-    setValue(field, next, { shouldValidate: true, shouldDirty: true })
+    setValue(field, next, { shouldValidate: false, shouldDirty: true })
   }
 
   const checkboxGroups: {

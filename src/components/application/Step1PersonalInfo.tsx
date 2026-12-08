@@ -26,6 +26,7 @@ export function Step1PersonalInfo({ form }: StepProps) {
   const {
     register,
     setValue,
+    clearErrors,
     watch,
     formState: { errors },
   } = form
@@ -39,6 +40,7 @@ export function Step1PersonalInfo({ form }: StepProps) {
   const currentAddress = watch('currentAddress')
 
   const handleSameAddressToggle = (checked: boolean) => {
+    clearErrors('permanentAddress')
     setValue('sameAsCurrentAddress', checked, { shouldDirty: true })
     if (checked) {
       setValue('permanentAddress', currentAddress || '', { shouldDirty: true })
@@ -78,8 +80,9 @@ export function Step1PersonalInfo({ form }: StepProps) {
         base64,
         previewUrl,
       },
-      { shouldValidate: true, shouldDirty: true }
+      { shouldValidate: false, shouldDirty: true }
     )
+    clearErrors('photoFile')
     toast({
       type: 'success',
       title: 'Photo Uploaded',
@@ -102,29 +105,16 @@ export function Step1PersonalInfo({ form }: StepProps) {
       </div>
 
       <div className="grid gap-5 sm:grid-cols-2">
-        <FieldWrapper
-          label="Full Name"
-          htmlFor="fullName"
-          required
-          error={errors.fullName?.message}
-          hint="3–80 characters, alphabets only"
-        >
-          <Input
-            id="fullName"
-            placeholder="e.g. Aarav Sharma"
-            {...register('fullName')}
-          />
-        </FieldWrapper>
-
         <FieldWrapper label="Gender" required error={errors.gender?.message}>
           <Select
             value={gender}
-            onValueChange={(val) =>
+            onValueChange={(val) => {
+              clearErrors('gender')
               setValue('gender', val as ApplicationFormValues['gender'], {
-                shouldValidate: true,
+                shouldValidate: false,
                 shouldDirty: true,
               })
-            }
+            }}
           >
             <SelectTrigger id="gender">
               <SelectValue placeholder="Select gender" />
@@ -147,36 +137,6 @@ export function Step1PersonalInfo({ form }: StepProps) {
           hint="Candidate must be at least 18 years old"
         >
           <Input id="dateOfBirth" type="date" {...register('dateOfBirth')} />
-        </FieldWrapper>
-
-        <FieldWrapper
-          label="Email Address"
-          htmlFor="email"
-          required
-          error={errors.email?.message}
-          hint="Must be unique across submissions"
-        >
-          <Input
-            id="email"
-            type="email"
-            placeholder="name@university.edu"
-            {...register('email')}
-          />
-        </FieldWrapper>
-
-        <FieldWrapper
-          label="Mobile Number"
-          htmlFor="mobileNumber"
-          required
-          error={errors.mobileNumber?.message}
-          hint="10–15 digits, unique"
-        >
-          <Input
-            id="mobileNumber"
-            type="tel"
-            placeholder="9876543210"
-            {...register('mobileNumber')}
-          />
         </FieldWrapper>
 
         <FieldWrapper
@@ -216,27 +176,28 @@ export function Step1PersonalInfo({ form }: StepProps) {
             />
           </FieldWrapper>
 
-          <div className="space-y-2">
-            <FieldWrapper
-              label="Permanent Address"
-              htmlFor="permanentAddress"
-              error={errors.permanentAddress?.message}
-            >
-              <Textarea
-                id="permanentAddress"
-                placeholder="Optional permanent residential address"
-                className="min-h-[80px]"
-                disabled={Boolean(sameAsCurrent)}
-                {...register('permanentAddress')}
-              />
-            </FieldWrapper>
+          <div className="space-y-3">
             <label className="inline-flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
               <Checkbox
                 checked={Boolean(sameAsCurrent)}
                 onCheckedChange={(checked) => handleSameAddressToggle(Boolean(checked))}
               />
-              Same as Current Address
+              Permanent address same as current address
             </label>
+            {!sameAsCurrent && (
+              <FieldWrapper
+                label="Permanent Address"
+                htmlFor="permanentAddress"
+                error={errors.permanentAddress?.message}
+              >
+                <Textarea
+                  id="permanentAddress"
+                  placeholder="Optional permanent residential address"
+                  className="min-h-[80px]"
+                  {...register('permanentAddress')}
+                />
+              </FieldWrapper>
+            )}
           </div>
         </div>
 
@@ -354,7 +315,7 @@ export function Step1PersonalInfo({ form }: StepProps) {
                     className="text-destructive hover:text-destructive"
                     onClick={() =>
                       setValue('photoFile', null, {
-                        shouldValidate: true,
+                        shouldValidate: false,
                         shouldDirty: true,
                       })
                     }

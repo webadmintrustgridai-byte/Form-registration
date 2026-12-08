@@ -23,6 +23,27 @@ const uploadedAssetSchema = z.object({
   previewUrl: z.string().optional(),
 })
 
+export const formZeroSchema = z.object({
+  websiteTrap: z.string().max(0).optional(),
+  fullName: z
+    .string()
+    .trim()
+    .min(3, 'Full Name must be at least 3 characters')
+    .max(80, 'Full Name must be 80 characters or fewer')
+    .regex(fullNameRegex, 'Full Name must contain alphabets and single spaces only'),
+  email: z
+    .string()
+    .trim()
+    .min(1, 'Email Address is required')
+    .regex(rfcEmailRegex, 'Enter a valid RFC-compliant email address'),
+  mobileNumber: z
+    .string()
+    .trim()
+    .refine((val) => /^\d{10,15}$/.test(val.replace(/[\s+\-()]/g, '')), {
+      message: 'Mobile Number must contain 10 to 15 digits',
+    }),
+})
+
 function isValidDomainUrl(value: string, domain: string): boolean {
   try {
     const parsed = new URL(value)
@@ -361,16 +382,17 @@ export const fullApplicationSchema = step1Schema
   .and(step3Schema)
   .and(step4Schema)
   .and(step5Schema)
+  .and(step6Schema)
   .and(step7Schema)
 
 export const STEP_FIELD_MAP: Record<number, (keyof ApplicationFormValues)[]> = {
   1: [
     'websiteTrap',
     'fullName',
-    'gender',
-    'dateOfBirth',
     'email',
     'mobileNumber',
+    'gender',
+    'dateOfBirth',
     'alternateMobileNumber',
     'currentAddress',
     'permanentAddress',
@@ -430,7 +452,13 @@ export const STEP_FIELD_MAP: Record<number, (keyof ApplicationFormValues)[]> = {
   ],
   4: ['projects'],
   5: ['internships', 'workExperiences'],
-  6: ['declarationAccepted', 'digitalSignature', 'submissionDate'],
+  6: [
+    'problemSolvingRating',
+    'preferredDomain',
+    'preferredWorkMode',
+    'availableJoiningDate',
+  ],
+  7: ['declarationAccepted', 'digitalSignature', 'submissionDate'],
 }
 
 export function computeCompletionPercentage(values: Partial<ApplicationFormValues>): number {
@@ -459,6 +487,8 @@ export function computeCompletionPercentage(values: Partial<ApplicationFormValue
       (values.customSkills?.length || 0) >=
       5,
     Boolean(values.projects && values.projects.length >= 1 && (values.projects[0]?.description?.length || 0) >= 100),
+    Boolean(values.problemSolvingRating),
+    Boolean(values.preferredDomain && values.preferredWorkMode && values.availableJoiningDate),
     Boolean(values.declarationAccepted && values.digitalSignature),
   ]
 

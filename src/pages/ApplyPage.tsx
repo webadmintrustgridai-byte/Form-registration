@@ -53,7 +53,7 @@ export function ApplyPage() {
                 {PROGRAM_INFO.programName}
               </h1>
               <p className="text-sm text-muted-foreground">
-                Position: {PROGRAM_INFO.position} • Complete all 6 sections below. Required fields are
+                Position: {PROGRAM_INFO.position} • Begin with your contact details, then complete the application at your own pace. Required fields are
                 marked with <span className="text-destructive">*</span>.
               </p>
             </div>

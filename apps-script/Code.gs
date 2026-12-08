@@ -12,7 +12,7 @@ var CONFIG = {
   SHEET_NAME: 'Applications',
   DETAILED_SHEET_NAME: 'Detailed Responses',
   SUMMARY_SHEET_NAME: 'Summary & Analytics',
-  ADMIN_NOTIFICATION_EMAIL: 'poojasri.trustgrid@gmail.com',
+  ADMIN_NOTIFICATION_EMAILS: ['poojasri.trustgrid@gmail.com', 'bv@trustflow.in'],
   PHOTO_FOLDER_NAME: 'TRUSTGRID_AI_2028_Photos',
   RESUME_FOLDER_NAME: 'TRUSTGRID_AI_2028_Resumes',
   PROGRAM_NAME: 'TRUSTGRID.AI SDE/FDE Skill Acceleration Internship 2028',
@@ -103,11 +103,20 @@ var HEADERS = [
   'Status',
 ];
 
+var REQUIRED_SHEETS = {
+  Projects: ['Application ID', 'Project Number', 'Title', 'Tech Stack', 'Duration', 'Role', 'GitHub URL', 'Live URL', 'Description'],
+  Skills: ['Application ID', 'Programming Languages', 'Frontend Skills', 'Backend Skills', 'Database Skills', 'Cloud Skills', 'DevOps Skills', 'AI/ML Skills', 'Custom Skills', 'Frameworks Known', 'Open Source Contributions', 'Certifications', 'Coding Profiles'],
+  Experience: ['Application ID', 'Experience Type', 'Company Name', 'Role / Designation', 'Duration'],
+  'Audit Logs': ['Timestamp', 'Action', 'Application ID', 'Email', 'Details'],
+  'Master Config': ['Key', 'Value'],
+};
+
 /**
  * HTTP GET handler: Health check & Recruiter Dashboard listing endpoint
  */
 function doGet(e) {
   try {
+    ensureRequiredSheets_();
     var params = (e && e.parameter) || {};
     var action = params.action || 'health';
 
@@ -139,6 +148,7 @@ function doGet(e) {
 function doPost(e) {
   var lock = LockService.getScriptLock();
   try {
+    ensureRequiredSheets_();
     if (!e || !e.postData || !e.postData.contents) {
       return jsonResponse({ success: false, message: 'Empty request payload.' });
     }
@@ -160,6 +170,64 @@ function doPost(e) {
       }
       clearAllApplicationRows_();
       return jsonResponse({ success: true, message: 'All candidate rows cleared.' });
+    }
+
+    if (action === 'createApplicationDraft') {
+      var details = body.personalDetails || {};
+      var name = String(details.fullName || '').trim();
+      var email = String(details.email || '').trim().toLowerCase();
+      var phone = normalizePhone_(details.mobileNumber || '');
+      if (name.length < 3 || name.length > 80 || !/^[A-Za-z]+(?: [A-Za-z]+)*$/.test(name)) {
+        return jsonResponse({ success: false, message: 'Enter a valid full name.' });
+      }
+      if (!/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(email)) {
+        return jsonResponse({ success: false, message: 'Enter a valid email address.' });
+      }
+      if (!/^\d{10,15}$/.test(phone)) {
+        return jsonResponse({ success: false, message: 'Mobile number must be 10–15 digits.' });
+      }
+
+      lock.waitLock(25000);
+      var draftSheet = getOrInitSheet_();
+      var draftRows = draftSheet.getDataRange().getValues();
+      var duplicateErr = checkDuplicates_(draftRows, email, phone);
+      if (duplicateErr) {
+        return jsonResponse({ success: false, message: duplicateErr });
+      }
+      var existingDraft = findMatchingDraft_(draftRows, email, phone);
+      if (existingDraft !== -1) {
+        return jsonResponse({
+          success: true,
+          applicationId: String(draftRows[existingDraft][0]),
+          timestamp: String(draftRows[existingDraft][1]),
+        });
+      }
+
+      var draftId = generateUniqueId_(draftRows);
+      var draftTimestamp = new Date().toISOString();
+      draftSheet.appendRow([
+        draftId,
+        draftTimestamp,
+        safeCell_(JSON.stringify({
+          fullName: name,
+          email: email,
+          mobileNumber: phone,
+        })),
+        '{}',
+        '{}',
+        '[]',
+        '{}',
+        '',
+        '',
+        '{}',
+        'Draft',
+      ]);
+      logAuditEvent_('Draft Created', draftId, email, 'Form Zero');
+      return jsonResponse({
+        success: true,
+        applicationId: draftId,
+        timestamp: draftTimestamp,
+      });
     }
 
     if (action !== 'submitApplication') {
@@ -207,6 +275,17 @@ function doPost(e) {
       return jsonResponse({ success: false, message: duplicateErr });
     }
 
+    var draftRowIndex = -1;
+    if (body.draftApplicationId) {
+      draftRowIndex = findDraftRow_(existingRows, body.draftApplicationId, email, phone);
+      if (draftRowIndex < 1) {
+        return jsonResponse({
+          success: false,
+          message: 'Draft application was not found. Please restart your application.',
+        });
+      }
+    }
+
     // 5. Upload Photo & Resume to Google Drive
     var photoUpload = uploadFileToDrive_(
       payload.files.photo,
@@ -229,7 +308,7 @@ function doPost(e) {
     var resumeUrl = resumeUpload.url;
 
     // 6. Generate collision-free Application ID: TGAI-GETG3-2028-XXXXX
-    var applicationId = generateUniqueId_(existingRows);
+    var applicationId = body.draftApplicationId || generateUniqueId_(existingRows);
     var timestamp = new Date().toISOString();
 
     // 7. Sanitize & persist row in primary Applications tab
@@ -254,10 +333,15 @@ function doPost(e) {
       'Submitted',
     ];
 
-    sheet.appendRow(row);
+    if (draftRowIndex > 0) {
+      sheet.getRange(draftRowIndex + 1, 1, 1, row.length).setValues([row]);
+    } else {
+      sheet.appendRow(row);
+    }
 
     // 7b. Persist every individual field in separate 'Detailed Responses' tab
     appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeUrl);
+    logAuditEvent_('Application Submitted', applicationId, email, 'Application completed');
 
     // 8. Send HTML Confirmation Email to Candidate
     sendConfirmationEmail_({
@@ -391,6 +475,7 @@ function validatePayload_(payload) {
 
 function checkDuplicates_(rows, email, phone) {
   for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][10] || '') === 'Draft') continue;
     var personalJson = rows[i][2];
     if (!personalJson) continue;
     try {
@@ -474,6 +559,7 @@ function getOrCreateFolder_(folderName) {
  * ('Applications', 'Detailed Responses', 'Summary & Analytics') and Drive folders.
  */
 function initAllTabs() {
+  ensureRequiredSheets_();
   var appSheet = getOrInitSheet_();
   var detailedSheet = getOrInitDetailedSheet_();
   var summarySheet = getOrInitSummarySheet_();
@@ -484,7 +570,77 @@ function initAllTabs() {
     applicationsTab: appSheet.getName(),
     detailedTab: detailedSheet.getName(),
     summaryTab: summarySheet.getName(),
+    projectsTab: 'Projects',
+    skillsTab: 'Skills',
+    experienceTab: 'Experience',
+    auditLogsTab: 'Audit Logs',
+    masterConfigTab: 'Master Config',
   };
+}
+
+function ensureRequiredSheets_() {
+  getOrInitSheet_();
+  var ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  Object.keys(REQUIRED_SHEETS).forEach(function (name) {
+    var sheet = ss.getSheetByName(name);
+    if (!sheet) sheet = ss.insertSheet(name);
+    if (sheet.getLastRow() === 0) {
+      var headers = REQUIRED_SHEETS[name];
+      sheet.getRange(1, 1, 1, headers.length)
+        .setValues([headers])
+        .setFontWeight('bold')
+        .setBackground('#0F172A')
+        .setFontColor('#FFFFFF');
+      sheet.setFrozenRows(1);
+      if (name === 'Master Config') {
+        sheet.getRange(2, 1, 3, 2).setValues([
+          ['Program Name', CONFIG.PROGRAM_NAME],
+          ['Position', CONFIG.POSITION],
+          ['Status', 'Active'],
+        ]);
+      }
+    }
+  });
+}
+
+function logAuditEvent_(action, applicationId, email, details) {
+  var sheet = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSheetByName('Audit Logs');
+  if (!sheet) return;
+  sheet.appendRow([new Date().toISOString(), action, applicationId, email, details]);
+}
+
+function findMatchingDraft_(rows, email, phone) {
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][10] || '') !== 'Draft') continue;
+    try {
+      var personal = JSON.parse(String(rows[i][2]).replace(/^'/, ''));
+      if (
+        String(personal.email || '').toLowerCase() === email &&
+        normalizePhone_(personal.mobileNumber || '') === phone
+      ) {
+        return i;
+      }
+    } catch (ignore) {}
+  }
+  return -1;
+}
+
+function findDraftRow_(rows, applicationId, email, phone) {
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][0]) !== String(applicationId) || String(rows[i][10] || '') !== 'Draft') {
+      continue;
+    }
+    try {
+      var personal = JSON.parse(String(rows[i][2]).replace(/^'/, ''));
+      if (
+        String(personal.email || '').toLowerCase() === email &&
+        normalizePhone_(personal.mobileNumber || '') === phone
+      ) {
+        return i;
+      }
+    } catch (ignore) {}
+  }
+  return -1;
 }
 
 function getOrInitSheet_() {
@@ -701,6 +857,7 @@ function getAllApplicationsForDashboard_() {
 
   for (var i = rows.length - 1; i >= 1; i--) {
     var r = rows[i];
+    if (String(r[10] || '') === 'Draft') continue;
     try {
       var personal = JSON.parse(String(r[2]).replace(/^'/, ''));
       var academic = JSON.parse(String(r[3]).replace(/^'/, ''));
@@ -898,7 +1055,7 @@ function sendAdminNotificationEmail_(
     '</div>';
 
   MailApp.sendEmail({
-    to: CONFIG.ADMIN_NOTIFICATION_EMAIL,
+    to: CONFIG.ADMIN_NOTIFICATION_EMAILS.join(','),
     subject: adminSubject,
     htmlBody: adminHtml,
     name: 'TRUSTGRID.AI Recruitment System',
