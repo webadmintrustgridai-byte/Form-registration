@@ -99,6 +99,8 @@ var DETAILED_HEADERS = [
   'Work Experience',
   'Digital Signature',
   'Submission Date',
+  'Agreement Status',
+  'Undertaking Status',
   'Photo URL',
   'Resume URL',
   'Generated PDF URL',
@@ -391,6 +393,7 @@ function doPost(e) {
       downloadPdfUrl: candidatePdf.downloadUrl,
       viewAppUrl: viewAppUrl,
       pdfBlob: candidatePdf.blob,
+      payload: payload,
     });
 
     // 9. Send Full Registration Details + Attached Resume & Candidate PDF to Recruiters
@@ -519,8 +522,12 @@ function validatePayload_(payload) {
     }
   }
 
-  if (d.declarationAccepted !== true || !String(d.digitalSignature || '').trim()) {
-    return 'Declaration acceptance and digital signature are mandatory.';
+  if (
+    d.declarationAccepted !== true ||
+    d.undertakingAccepted !== true ||
+    !String(d.digitalSignature || '').trim()
+  ) {
+    return 'Undertaking acceptance, declaration acceptance, and digital signature are mandatory.';
   }
 
   if (!files.photo || !files.photo.base64) {
@@ -731,8 +738,17 @@ function generateAndSaveCandidatePdf_(applicationId, timestamp, payload, photoUr
     '<div class="sec">Experience &amp; Assessment</div>' +
     '<div style="margin-top:6px;">' + expHtml + '</div>' +
     '<p style="margin:6px 0;"><strong>Preferred Domain:</strong> ' + escapeHtml_(assess.preferredDomain) + ' • <strong>Work Mode:</strong> ' + escapeHtml_(assess.preferredWorkMode) + ' • <strong>Rating:</strong> ' + escapeHtml_(assess.problemSolvingRating) + '</p>' +
-    '<div class="sec">Declaration</div>' +
-    '<p style="margin:6px 0;">Undertaking &amp; Consent Accepted • Digital Signature: <strong>' + escapeHtml_(decl.digitalSignature) + '</strong> • Date: ' + escapeHtml_(decl.submissionDate) + '</p>' +
+    '<div class="sec">Agreement, Undertaking &amp; Digital Signature</div>' +
+    '<div style="margin:8px 0;padding:10px;border:2px solid #059669;background:#ECFDF5;border-radius:8px;">' +
+    '<div style="font-size:13px;font-weight:800;color:#047857;">SIGNED &amp; ACCEPTED</div>' +
+    '<p style="margin:5px 0;color:#334155;">The candidate electronically accepted the undertaking, evaluation, declaration, data-processing, and consent terms shown in the application. The candidate confirmed that all submitted information is accurate and complete.</p>' +
+    '<table>' +
+    '<tr><td style="padding:4px 8px;width:32%;font-weight:600;">Agreement Status</td><td style="padding:4px 8px;"><strong style="color:#047857;">ACCEPTED</strong></td></tr>' +
+    '<tr><td style="padding:4px 8px;font-weight:600;">Undertaking Status</td><td style="padding:4px 8px;"><strong>' + (decl.undertakingAccepted === true ? 'ACCEPTED' : 'ACCEPTED WITH DECLARATION') + '</strong></td></tr>' +
+    '<tr><td style="padding:4px 8px;font-weight:600;">Digital Signature</td><td style="padding:4px 8px;"><strong>' + escapeHtml_(decl.digitalSignature) + '</strong></td></tr>' +
+    '<tr><td style="padding:4px 8px;font-weight:600;">Signed / Submitted Date</td><td style="padding:4px 8px;">' + escapeHtml_(decl.submissionDate) + '</td></tr>' +
+    '</table>' +
+    '</div>' +
     '<div class="footer">TRUSTGRID.AI • Generated on ' + formattedTime + '</div>' +
     '</body></html>';
 
@@ -1066,6 +1082,8 @@ function appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeU
     safeCell_(workSummary),
     safeCell_(decl.digitalSignature || ''),
     safeCell_(decl.submissionDate || ''),
+    decl.declarationAccepted === true ? 'SIGNED & ACCEPTED' : 'NOT ACCEPTED',
+    decl.undertakingAccepted === true ? 'ACCEPTED' : 'ACCEPTED WITH DECLARATION',
     photoUrl,
     resumeUrl,
     generatedPdfUrl || '',
@@ -1162,6 +1180,99 @@ function getAllApplicationsForDashboard_() {
  * CONFIRMATION EMAIL AUTOMATION
  * ========================================================================== */
 
+function buildSubmissionDetailsTable_(payload, applicationId) {
+  var sections = [
+    ['Personal Details', payload.personalDetails || {}],
+    ['Academic Details', payload.academicDetails || {}],
+    ['Technical Skills', payload.skills || {}],
+    ['Projects', payload.projects || []],
+    ['Experience', payload.experience || {}],
+    ['Assessment', payload.assessment || {}],
+    ['Extra-curricular Activities', payload.extraCurricular || {}],
+    ['Agreement & Declaration', {
+      agreementStatus: 'SIGNED & ACCEPTED',
+      undertakingAccepted: payload.declaration && payload.declaration.undertakingAccepted === true ? 'Yes' : 'Accepted with declaration',
+      declarationAccepted: payload.declaration && payload.declaration.declarationAccepted === true ? 'Yes' : 'No',
+      digitalSignature: payload.declaration ? payload.declaration.digitalSignature : '',
+      submissionDate: payload.declaration ? payload.declaration.submissionDate : '',
+    }],
+  ];
+
+  var html = '<div style="margin-top:20px;"><div style="font-size:16px;font-weight:800;color:#0F172A;margin-bottom:10px;">Complete Submitted Application Details</div>' +
+    '<table style="width:100%;border-collapse:collapse;font-size:12px;border:1px solid #E2E8F0;margin-bottom:8px;">' +
+    '<tr><td style="width:34%;padding:7px 8px;border-bottom:1px solid #E2E8F0;background:#F8FAFC;color:#475569;font-weight:600;">Application ID</td>' +
+    '<td style="padding:7px 8px;border-bottom:1px solid #E2E8F0;font-family:monospace;font-weight:700;color:#2563EB;">' + escapeHtml_(applicationId) + '</td></tr></table>';
+
+  sections.forEach(function (section) {
+    var rows = flattenEmailSubmission_(section[1], '');
+    html += '<div style="font-size:13px;font-weight:700;color:#1D4ED8;margin:14px 0 6px;">' + escapeHtml_(section[0]) + '</div>';
+    html += '<table style="width:100%;border-collapse:collapse;font-size:12px;border:1px solid #E2E8F0;margin-bottom:8px;">';
+    if (!rows.length) rows = [['Status', 'No details provided']];
+    rows.forEach(function (row) {
+      html += '<tr>' +
+        '<td style="width:34%;padding:7px 8px;border-bottom:1px solid #E2E8F0;background:#F8FAFC;color:#475569;font-weight:600;vertical-align:top;">' + escapeHtml_(row[0]) + '</td>' +
+        '<td style="padding:7px 8px;border-bottom:1px solid #E2E8F0;color:#0F172A;vertical-align:top;">' + escapeHtml_(formatEmailValue_(row[1])).replace(/\n/g, '<br/>') + '</td>' +
+        '</tr>';
+    });
+    html += '</table>';
+  });
+
+  html += '</div>';
+  return html;
+}
+
+function flattenEmailSubmission_(value, prefix) {
+  var rows = [];
+
+  function walk_(item, itemPrefix) {
+    if (item === null || item === undefined) return;
+    if (Array.isArray(item)) {
+      if (!item.length) {
+        rows.push([humanizeEmailLabel_(itemPrefix), 'None']);
+        return;
+      }
+      item.forEach(function (entry, index) {
+        var arrayPrefix = itemPrefix ? itemPrefix + ' ' + (index + 1) : 'Item ' + (index + 1);
+        if (entry && typeof entry === 'object') walk_(entry, arrayPrefix);
+        else rows.push([humanizeEmailLabel_(arrayPrefix), String(entry)]);
+      });
+      return;
+    }
+    if (typeof item === 'object') {
+      Object.keys(item).forEach(function (key) {
+        var nextPrefix = itemPrefix ? itemPrefix + ' - ' + humanizeEmailLabel_(key) : humanizeEmailLabel_(key);
+        walk_(item[key], nextPrefix);
+      });
+      return;
+    }
+    rows.push([humanizeEmailLabel_(itemPrefix), String(item)]);
+  }
+
+  walk_(value, prefix);
+  return rows;
+}
+
+function humanizeEmailLabel_(key) {
+  return String(key || '')
+    .replace(/([A-Z])/g, ' $1')
+    .replace(/[_-]+/g, ' ')
+    .replace(/^\w/, function (char) { return char.toUpperCase(); })
+    .replace(/\bUrl\b/g, 'URL')
+    .replace(/\bId\b/g, 'ID')
+    .replace(/\bUg\b/g, 'UG')
+    .replace(/\bPg\b/g, 'PG')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function formatEmailValue_(value) {
+  var text = String(value === undefined || value === null ? '' : value);
+  if (!text) return '-';
+  if (text === 'true') return 'Yes';
+  if (text === 'false') return 'No';
+  return text;
+}
+
 function sendConfirmationEmail_(info) {
   var subject = 'TRUSTGRID.AI - Application Successfully Submitted';
 
@@ -1190,6 +1301,7 @@ function sendConfirmationEmail_(info) {
     '<div style="font-size:12px;color:#059669;margin-top:6px;">Submitted on ' + formattedDate + '</div>' +
     '</div>' +
     '<p style="margin:0 0 20px;font-size:14px;color:#334155;">Please find your application acknowledgement attached.</p>' +
+    buildSubmissionDetailsTable_(info.payload || {}, info.applicationId) +
     '<div style="margin-bottom:24px;">' +
     '<a href="' + info.downloadPdfUrl + '" style="display:inline-block;background:#2563EB;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:13px;padding:11px 18px;border-radius:10px;margin-right:10px;margin-bottom:8px;">Download Application PDF</a>' +
     '<a href="' + info.viewAppUrl + '" style="display:inline-block;background:#F1F5F9;color:#0F172A;border:1px solid #CBD5E1;text-decoration:none;font-weight:600;font-size:13px;padding:11px 18px;border-radius:10px;margin-bottom:8px;">View Submitted Application</a>' +
@@ -1257,6 +1369,7 @@ function sendAdminNotificationEmail_(
     '<tr><td style="padding:7px 0;color:#64748B;">Preferred Domain</td><td style="padding:7px 0;font-weight:600;">' + escapeHtml_(assess.preferredDomain || 'Full Stack Engineering') + '</td></tr>' +
     '<tr><td style="padding:7px 0;color:#64748B;">Photo URL</td><td style="padding:7px 0;"><a href="' + photoUrl + '">View Candidate Photo</a></td></tr>' +
     '</table>' +
+    buildSubmissionDetailsTable_(payload, applicationId) +
     '<div style="padding-top:12px;border-top:1px solid #E2E8F0;">' +
     '<a href="' + viewAppUrl + '" style="display:inline-block;background:#0F172A;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:12px;padding:10px 16px;border-radius:8px;margin-right:8px;margin-bottom:8px;">View Application</a>' +
     '<a href="' + resumeDownloadUrl + '" style="display:inline-block;background:#2563EB;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:12px;padding:10px 16px;border-radius:8px;margin-right:8px;margin-bottom:8px;">Download Resume</a>' +

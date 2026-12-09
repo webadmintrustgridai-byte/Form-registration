@@ -249,6 +249,7 @@ function sanitizePayload(
       availableJoiningDate: values.availableJoiningDate || '',
     },
     declaration: {
+      undertakingAccepted: values.undertakingAccepted === true,
       declarationAccepted: values.declarationAccepted,
       digitalSignature: sanitizeText(values.digitalSignature),
       submissionDate: values.submissionDate,
