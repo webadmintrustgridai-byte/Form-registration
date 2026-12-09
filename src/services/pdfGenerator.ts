@@ -255,6 +255,12 @@ export async function buildCandidateApplicationPdf(
     'Undertaking & Consent',
     'Candidate accepted all TRUSTGRID.AI Undertaking, Consent, Release & Indemnity terms.'
   )
+  drawKeyValue(
+    'Internship Evaluation Process',
+    values.declarationAccepted
+      ? 'Accepted: I agree to participate in the evaluation process for the internship.'
+      : 'Not accepted'
+  )
   drawKeyValue('Digital Signature', values.digitalSignature)
   drawKeyValue('Submission Date', values.submissionDate)
 

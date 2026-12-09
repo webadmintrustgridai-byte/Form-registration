@@ -741,10 +741,11 @@ function generateAndSaveCandidatePdf_(applicationId, timestamp, payload, photoUr
     '<div class="sec">Agreement, Undertaking &amp; Digital Signature</div>' +
     '<div style="margin:8px 0;padding:10px;border:2px solid #059669;background:#ECFDF5;border-radius:8px;">' +
     '<div style="font-size:13px;font-weight:800;color:#047857;">SIGNED &amp; ACCEPTED</div>' +
-    '<p style="margin:5px 0;color:#334155;">The candidate electronically accepted the undertaking, evaluation, declaration, data-processing, and consent terms shown in the application. The candidate confirmed that all submitted information is accurate and complete.</p>' +
+    '<p style="margin:5px 0;color:#334155;">The candidate electronically accepted the undertaking, evaluation, declaration, data-processing, and consent terms shown in the application. The candidate confirmed that all submitted information is accurate and complete and accepted to participate in the evaluation process for the internship.</p>' +
     '<table>' +
     '<tr><td style="padding:4px 8px;width:32%;font-weight:600;">Agreement Status</td><td style="padding:4px 8px;"><strong style="color:#047857;">ACCEPTED</strong></td></tr>' +
     '<tr><td style="padding:4px 8px;font-weight:600;">Undertaking Status</td><td style="padding:4px 8px;"><strong>' + (decl.undertakingAccepted === true ? 'ACCEPTED' : 'ACCEPTED WITH DECLARATION') + '</strong></td></tr>' +
+    '<tr><td style="padding:4px 8px;font-weight:600;">Internship Evaluation Process</td><td style="padding:4px 8px;"><strong>' + (decl.declarationAccepted === true ? 'ACCEPTED - I agree to participate in the evaluation process for the internship.' : 'NOT ACCEPTED') + '</strong></td></tr>' +
     '<tr><td style="padding:4px 8px;font-weight:600;">Digital Signature</td><td style="padding:4px 8px;"><strong>' + escapeHtml_(decl.digitalSignature) + '</strong></td></tr>' +
     '<tr><td style="padding:4px 8px;font-weight:600;">Signed / Submitted Date</td><td style="padding:4px 8px;">' + escapeHtml_(decl.submissionDate) + '</td></tr>' +
     '</table>' +
@@ -1193,6 +1194,9 @@ function buildSubmissionDetailsTable_(payload, applicationId) {
       agreementStatus: 'SIGNED & ACCEPTED',
       undertakingAccepted: payload.declaration && payload.declaration.undertakingAccepted === true ? 'Yes' : 'Accepted with declaration',
       declarationAccepted: payload.declaration && payload.declaration.declarationAccepted === true ? 'Yes' : 'No',
+      internshipEvaluationProcess: payload.declaration && payload.declaration.declarationAccepted === true
+        ? 'Accepted to participate in the evaluation process for the internship.'
+        : 'Not accepted',
       digitalSignature: payload.declaration ? payload.declaration.digitalSignature : '',
       submissionDate: payload.declaration ? payload.declaration.submissionDate : '',
     }],

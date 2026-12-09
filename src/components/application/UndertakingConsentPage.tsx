@@ -174,11 +174,12 @@ export function UndertakingConsentPage({
           <div>
             <h4 className="font-semibold text-foreground">2. Assessment and Evaluation Process</h4>
             <p>
-              I understand that I may undergo Video Interviews, Technical Assessments, Aptitude Tests,
-              Psychometric Assessments, Personality Assessments, Situational Judgment Tests, Stress
-              and Behavioral Tests, Group Discussions, Case Studies, Project-Based Evaluations, and
-              Background Verification. Successful completion of any stage does not guarantee
-              selection, internship, project assignment, employment, scholarship, or placement.
+              I agree to participate in the evaluation process for the internship, which may include
+              Video Interviews, Technical Assessments, Aptitude Tests, Psychometric Assessments,
+              Personality Assessments, Situational Judgment Tests, Stress and Behavioral Tests,
+              Group Discussions, Case Studies, Project-Based Evaluations, and Background
+              Verification. Successful completion of any stage does not guarantee selection,
+              internship, project assignment, employment, scholarship, or placement.
             </p>
           </div>
           <div>
@@ -253,7 +254,8 @@ export function UndertakingConsentPage({
             <p>
               I declare that I have read and understood this agreement, all provided information is
               accurate, and I voluntarily consent to data collection, processing, evaluation, and
-              sharing for the purposes stated above.
+              sharing for the purposes stated above. I accept to participate in the evaluation
+              process for the internship.
             </p>
           </div>
         </div>
@@ -300,7 +302,8 @@ export function UndertakingConsentPage({
             <div>
               <p className="text-sm font-bold text-foreground">I ACCEPT</p>
               <p className="text-xs text-muted-foreground mt-0.5">
-                I accept and agree to the undertaking, evaluation stages, and consent terms.
+                I accept and agree to participate in the evaluation process for the internship, and
+                to the undertaking and consent terms.
               </p>
             </div>
           </button>

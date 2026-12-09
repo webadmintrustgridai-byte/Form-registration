@@ -326,7 +326,8 @@ export function Step7Declaration({
               className="mt-0.5 h-4 w-4 accent-[#10B981]"
             />
             <span className="text-xs sm:text-sm font-medium text-foreground">
-              I ACCEPT and AGREE to the above declaration and Undertaking terms.
+              I ACCEPT and AGREE to participate in the internship evaluation process and to the
+              above declaration and Undertaking terms.
             </span>
           </label>
 
