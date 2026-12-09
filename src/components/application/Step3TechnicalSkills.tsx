@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { UseFormReturn } from 'react-hook-form'
-import { Check, Plus, X } from 'lucide-react'
+import { Check, ChevronDown, Plus, Search, X } from 'lucide-react'
 import { ApplicationFormValues } from '@/types/application'
 import {
   AI_ML_SKILLS,
@@ -50,6 +50,7 @@ export function Step3TechnicalSkills({ form }: StepProps) {
   const aiMlSkills = watch('aiMlSkills') || []
   const customSkills = watch('customSkills') || []
   const [skillInput, setSkillInput] = useState('')
+  const [skillFilter, setSkillFilter] = useState('')
 
   const totalSkills =
     programmingLanguages.length +
@@ -101,22 +102,24 @@ export function Step3TechnicalSkills({ form }: StepProps) {
     items: readonly string[]
     selected: string[]
   }[] = [
-    { key: 'frontendSkills', title: 'Frontend Skills', items: FRONTEND_SKILLS, selected: frontendSkills },
-    { key: 'backendSkills', title: 'Backend Skills', items: BACKEND_SKILLS, selected: backendSkills },
-    { key: 'databaseSkills', title: 'Database Skills', items: DATABASE_SKILLS, selected: databaseSkills },
-    { key: 'cloudSkills', title: 'Cloud Skills', items: CLOUD_SKILLS, selected: cloudSkills },
-    { key: 'devopsSkills', title: 'DevOps Skills', items: DEVOPS_SKILLS, selected: devopsSkills },
-    { key: 'aiMlSkills', title: 'AI/ML Skills', items: AI_ML_SKILLS, selected: aiMlSkills },
+    { key: 'frontendSkills', title: 'Frontend Engineering', items: FRONTEND_SKILLS, selected: frontendSkills },
+    { key: 'backendSkills', title: 'Backend & APIs', items: BACKEND_SKILLS, selected: backendSkills },
+    { key: 'databaseSkills', title: 'Databases & Vector Stores', items: DATABASE_SKILLS, selected: databaseSkills },
+    { key: 'cloudSkills', title: 'Cloud Platforms', items: CLOUD_SKILLS, selected: cloudSkills },
+    { key: 'devopsSkills', title: 'DevOps & Reliability', items: DEVOPS_SKILLS, selected: devopsSkills },
+    { key: 'aiMlSkills', title: 'AI / ML & LLMs', items: AI_ML_SKILLS, selected: aiMlSkills },
   ]
+
+  const filterTerm = skillFilter.trim().toLowerCase()
 
   return (
     <div className="space-y-6">
-      {/* Live Skill Validation Counters */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/80 bg-muted/30 p-4">
+      {/* Live Skill Counters */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4">
         <div className="space-y-0.5">
-          <p className="text-sm font-semibold text-foreground">Skill Requirements Check</p>
-          <p className="text-xs text-muted-foreground">
-            Minimum 3 programming languages and at least 5 total skills required.
+          <p className="text-sm font-semibold text-slate-900">Your Technical Toolkit</p>
+          <p className="text-xs text-slate-500">
+            Select at least 3 programming languages and 5 skills total.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -129,7 +132,7 @@ export function Step3TechnicalSkills({ form }: StepProps) {
         </div>
       </div>
 
-      {/* Programming Languages Multi-Select */}
+      {/* Programming Languages Pill Select */}
       <FieldWrapper
         label="Programming Languages (Select at least 3)"
         required
@@ -144,10 +147,10 @@ export function Step3TechnicalSkills({ form }: StepProps) {
                 type="button"
                 onClick={() => toggleArrayValue('programmingLanguages', lang)}
                 className={cn(
-                  'flex items-center justify-between rounded-xl border px-3.5 py-2.5 text-sm font-medium transition-all',
+                  'flex items-center justify-between rounded-xl border px-4 py-3 text-sm font-medium transition-all',
                   active
-                    ? 'border-[#3B82F6] bg-[#3B82F6]/15 text-foreground shadow-sm'
-                    : 'border-border bg-background/60 text-muted-foreground hover:border-border/90 hover:text-foreground'
+                    ? 'border-[#3B82F6] bg-blue-50 text-[#2563EB] shadow-sm'
+                    : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
                 )}
               >
                 <span>{lang}</span>
@@ -158,55 +161,78 @@ export function Step3TechnicalSkills({ form }: StepProps) {
         </div>
       </FieldWrapper>
 
-      {/* Domain Skill Checkboxes */}
-      <div className="grid gap-4 md:grid-cols-2">
-        {checkboxGroups.map((group) => (
-          <div
-            key={group.key}
-            className="rounded-2xl border border-border/70 bg-muted/15 p-4 space-y-3"
-          >
-            <div className="flex items-center justify-between">
-              <h4 className="font-display text-sm font-semibold">{group.title}</h4>
-              <span className="text-xs text-muted-foreground">
-                {group.selected.length} selected
-              </span>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {group.items.map((item) => {
-                const checked = group.selected.includes(item)
-                return (
-                  <label
-                    key={item}
-                    className="flex items-center gap-2.5 text-xs sm:text-sm cursor-pointer text-foreground/90 hover:text-foreground"
-                  >
-                    <Checkbox
-                      checked={checked}
-                      onCheckedChange={() => toggleArrayValue(group.key, item)}
-                    />
-                    <span className="leading-tight">{item}</span>
-                  </label>
-                )
-              })}
-            </div>
-          </div>
-        ))}
+      {/* Searchable Skill Categories */}
+      <div className="space-y-4">
+        <div className="relative">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <Input
+            value={skillFilter}
+            onChange={(e) => setSkillFilter(e.target.value)}
+            placeholder="Quick-filter skills (e.g. React, Docker, PyTorch, GCP)..."
+            className="pl-10"
+          />
+        </div>
+
+        <div className="grid gap-3 md:grid-cols-2">
+          {checkboxGroups.map((group) => {
+            const visibleItems = filterTerm
+              ? group.items.filter((i) => i.toLowerCase().includes(filterTerm))
+              : group.items
+
+            if (filterTerm && visibleItems.length === 0) return null
+
+            return (
+              <details
+                key={group.key}
+                open={Boolean(filterTerm) || group.selected.length > 0}
+                className="group rounded-2xl border border-slate-200/80 bg-slate-50/40 overflow-hidden"
+              >
+                <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3.5 hover:bg-slate-100/60 transition-colors">
+                  <span className="font-display text-sm font-semibold text-slate-900">
+                    {group.title}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <Badge variant={group.selected.length > 0 ? 'emerald' : 'outline'}>
+                      {group.selected.length} selected
+                    </Badge>
+                    <ChevronDown className="h-4 w-4 text-slate-400 transition-transform group-open:rotate-180" />
+                  </div>
+                </summary>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 border-t border-slate-200/70 bg-white p-4">
+                  {visibleItems.map((item) => {
+                    const checked = group.selected.includes(item)
+                    return (
+                      <label
+                        key={item}
+                        className="flex items-center gap-2.5 text-xs sm:text-sm cursor-pointer text-slate-700 hover:text-slate-950"
+                      >
+                        <Checkbox
+                          checked={checked}
+                          onCheckedChange={() => toggleArrayValue(group.key, item)}
+                        />
+                        <span className="leading-tight">{item}</span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </details>
+            )
+          })}
+        </div>
       </div>
 
-      {/* Typed / Custom Skills */}
-      <div className="rounded-2xl border border-border/70 bg-muted/15 p-5 space-y-3">
+      {/* Type Custom Skills */}
+      <div className="rounded-2xl border border-slate-200/80 bg-slate-50/40 p-5 space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <h4 className="font-display text-sm font-semibold">
-              Type Additional Skills (Optional)
+            <h4 className="font-display text-sm font-semibold text-slate-900">
+              Add Custom Skills (Optional)
             </h4>
-            <p className="text-xs text-muted-foreground">
-              Type any additional tools, libraries, or skills not listed above (separate with
-              comma or press Enter).
+            <p className="text-xs text-slate-500">
+              Type any additional libraries or tools not listed above (press Enter or separate with commas).
             </p>
           </div>
-          <span className="text-xs text-muted-foreground">
-            {customSkills.length} added
-          </span>
+          <Badge variant="outline">{customSkills.length} added</Badge>
         </div>
 
         <div className="flex gap-2">
@@ -225,7 +251,7 @@ export function Step3TechnicalSkills({ form }: StepProps) {
             type="button"
             variant="outline"
             onClick={handleAddCustomSkill}
-            className="shrink-0"
+            className="shrink-0 h-11 rounded-xl"
           >
             <Plus className="h-4 w-4" />
             Add Skill
@@ -237,13 +263,13 @@ export function Step3TechnicalSkills({ form }: StepProps) {
             {customSkills.map((skill) => (
               <span
                 key={skill}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#3B82F6]/30 bg-[#3B82F6]/10 px-3 py-1 text-xs font-medium text-foreground"
+                className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-[#2563EB]"
               >
                 {skill}
                 <button
                   type="button"
                   onClick={() => handleRemoveCustomSkill(skill)}
-                  className="rounded-full p-0.5 text-muted-foreground hover:text-destructive"
+                  className="rounded-full p-0.5 text-slate-400 hover:text-destructive"
                   aria-label={`Remove ${skill}`}
                 >
                   <X className="h-3 w-3" />
@@ -254,70 +280,81 @@ export function Step3TechnicalSkills({ form }: StepProps) {
         )}
       </div>
 
-      {/* Frameworks, Open Source, Certifications */}
-      <div className="grid gap-4 sm:grid-cols-3">
-        <FieldWrapper label="Frameworks Known" error={errors.frameworksKnown?.message}>
-          <Textarea
-            placeholder="e.g. Next.js, LangGraph, FastAPI, NestJS"
-            className="min-h-[84px]"
-            {...register('frameworksKnown')}
-          />
-        </FieldWrapper>
+      {/* Collapsible Coding Profiles, Frameworks & Certifications */}
+      <details className="group rounded-2xl border border-slate-200/80 bg-slate-50/40 overflow-hidden">
+        <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4 hover:bg-slate-100/60 transition-colors">
+          <div>
+            <h4 className="font-display text-sm font-semibold text-slate-900">
+              Frameworks, Certifications &amp; Coding Profiles
+            </h4>
+            <p className="text-xs text-slate-500">
+              Optional LeetCode, HackerRank, CodeChef, Codeforces &amp; open-source details
+            </p>
+          </div>
+          <ChevronDown className="h-4 w-4 text-slate-400 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="space-y-5 border-t border-slate-200/70 bg-white p-5">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <FieldWrapper label="Frameworks Known" error={errors.frameworksKnown?.message}>
+              <Textarea
+                placeholder="e.g. Next.js, LangGraph, FastAPI, NestJS"
+                className="min-h-[84px]"
+                {...register('frameworksKnown')}
+              />
+            </FieldWrapper>
 
-        <FieldWrapper
-          label="Open Source Contributions"
-          error={errors.openSourceContributions?.message}
-        >
-          <Textarea
-            placeholder="PR links, maintained packages, hackathons..."
-            className="min-h-[84px]"
-            {...register('openSourceContributions')}
-          />
-        </FieldWrapper>
+            <FieldWrapper
+              label="Open Source Contributions"
+              error={errors.openSourceContributions?.message}
+            >
+              <Textarea
+                placeholder="PR links, maintained packages, hackathons..."
+                className="min-h-[84px]"
+                {...register('openSourceContributions')}
+              />
+            </FieldWrapper>
 
-        <FieldWrapper label="Certifications" error={errors.certifications?.message}>
-          <Textarea
-            placeholder="AWS SAA, GCP ACE, CKA, DeepLearning.AI..."
-            className="min-h-[84px]"
-            {...register('certifications')}
-          />
-        </FieldWrapper>
-      </div>
+            <FieldWrapper label="Certifications" error={errors.certifications?.message}>
+              <Textarea
+                placeholder="AWS SAA, GCP ACE, CKA, DeepLearning.AI..."
+                className="min-h-[84px]"
+                {...register('certifications')}
+              />
+            </FieldWrapper>
+          </div>
 
-      {/* Coding Profiles */}
-      <div className="rounded-2xl border border-border/70 bg-muted/15 p-5 space-y-4">
-        <h4 className="font-display text-sm font-semibold">Coding Profiles (Optional)</h4>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <FieldWrapper label="LeetCode URL" error={errors.leetcodeUrl?.message}>
-            <Input
-              type="url"
-              placeholder="https://leetcode.com/u/handle"
-              {...register('leetcodeUrl')}
-            />
-          </FieldWrapper>
-          <FieldWrapper label="HackerRank URL" error={errors.hackerrankUrl?.message}>
-            <Input
-              type="url"
-              placeholder="https://hackerrank.com/profile/handle"
-              {...register('hackerrankUrl')}
-            />
-          </FieldWrapper>
-          <FieldWrapper label="CodeChef URL" error={errors.codechefUrl?.message}>
-            <Input
-              type="url"
-              placeholder="https://codechef.com/users/handle"
-              {...register('codechefUrl')}
-            />
-          </FieldWrapper>
-          <FieldWrapper label="Codeforces URL" error={errors.codeforcesUrl?.message}>
-            <Input
-              type="url"
-              placeholder="https://codeforces.com/profile/handle"
-              {...register('codeforcesUrl')}
-            />
-          </FieldWrapper>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <FieldWrapper label="LeetCode URL" error={errors.leetcodeUrl?.message}>
+              <Input
+                type="url"
+                placeholder="https://leetcode.com/u/handle"
+                {...register('leetcodeUrl')}
+              />
+            </FieldWrapper>
+            <FieldWrapper label="HackerRank URL" error={errors.hackerrankUrl?.message}>
+              <Input
+                type="url"
+                placeholder="https://hackerrank.com/profile/handle"
+                {...register('hackerrankUrl')}
+              />
+            </FieldWrapper>
+            <FieldWrapper label="CodeChef URL" error={errors.codechefUrl?.message}>
+              <Input
+                type="url"
+                placeholder="https://codechef.com/users/handle"
+                {...register('codechefUrl')}
+              />
+            </FieldWrapper>
+            <FieldWrapper label="Codeforces URL" error={errors.codeforcesUrl?.message}>
+              <Input
+                type="url"
+                placeholder="https://codeforces.com/profile/handle"
+                {...register('codeforcesUrl')}
+              />
+            </FieldWrapper>
+          </div>
         </div>
-      </div>
+      </details>
     </div>
   )
 }

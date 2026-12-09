@@ -47,7 +47,7 @@ export function Navbar({ onBeforeNavigate }: NavbarProps) {
               className="gap-1.5"
             >
               <ClipboardList className="h-4 w-4 text-[#2563EB]" />
-              Application Form
+              Profile Form
             </Button>
           </Link>
           <Link to="/recruiter" onClick={(e) => handleNavClick(e, '/recruiter')}>
@@ -93,7 +93,7 @@ export function Navbar({ onBeforeNavigate }: NavbarProps) {
           >
             <Button variant="outline" size="sm" className="w-full gap-1.5">
               <ClipboardList className="h-4 w-4 text-[#2563EB]" />
-              Application Form
+              Profile Form
             </Button>
           </Link>
           <Link

@@ -3,7 +3,9 @@ import { Link, useLocation } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
   CheckCircle2,
+  Clock,
   Download,
+  Eye,
   Home,
   MailCheck,
   Printer,
@@ -16,14 +18,31 @@ import { Footer } from '@/components/common/Footer'
 import { BrandLogo } from '@/components/common/BrandLogo'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { useBranding } from '@/lib/branding'
 import { downloadAcknowledgementPdf } from '@/services/pdfGenerator'
 
 const LAST_SUBMISSION_KEY = 'trustgrid_last_submission_v1'
 
+function formatSubmissionTime(iso: string): string {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return iso
+  return `${formatDateReadable(iso)} • ${date.toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  })}`
+}
+
 export function SuccessPage() {
   const location = useLocation()
   const { logoSrc } = useBranding()
+  const [showViewModal, setShowViewModal] = useState(false)
   const [submission] = useState<SubmissionResult | null>(() => {
     const stateSub = (location.state as { submission?: SubmissionResult } | null)?.submission
     if (stateSub) return stateSub
@@ -54,16 +73,18 @@ export function SuccessPage() {
     mode: 'live',
   }
 
+  const snap = displayData.applicationSnapshot
+
   return (
-    <div className="min-h-screen flex flex-col bg-background">
+    <div className="min-h-screen flex flex-col bg-slate-50/50 dark:bg-background">
       <Navbar />
       <main className="flex-1 flex items-center py-10 sm:py-16">
         <div className="container max-w-2xl">
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35 }}
-            className="rounded-3xl border border-border bg-white dark:bg-card p-6 sm:p-10 shadow-sm space-y-7"
+            initial={{ opacity: 0, y: 20, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            transition={{ duration: 0.45, ease: 'easeOut' }}
+            className="rounded-3xl border border-slate-200/90 bg-white dark:bg-card p-6 sm:p-10 shadow-lg shadow-slate-900/[0.04] space-y-7"
           >
             <div className="flex items-center justify-between border-b border-border/70 pb-5">
               <BrandLogo
@@ -72,58 +93,66 @@ export function SuccessPage() {
               />
               <Badge variant="emerald" className="gap-1.5 px-3 py-1">
                 <CheckCircle2 className="h-3.5 w-3.5" />
-                Submitted
+                Verified Submission
               </Badge>
             </div>
 
-            <div className="text-center space-y-2.5">
-              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-500/10 text-[#10B981] border border-emerald-500/25">
-                <CheckCircle2 className="h-8 w-8" />
-              </div>
-              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-foreground">
-                Thank You
-              </h1>
-              <p className="text-sm text-muted-foreground max-w-md mx-auto">
+            <div className="text-center space-y-3">
+              <motion.div
+                initial={{ scale: 0.6, opacity: 0 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ delay: 0.15, type: 'spring', stiffness: 260, damping: 18 }}
+                className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-[#10B981] border border-emerald-200"
+              >
+                <CheckCircle2 className="h-9 w-9" />
+              </motion.div>
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-foreground">
                 Application Submitted Successfully
+              </h1>
+              <p className="text-sm text-slate-600 dark:text-muted-foreground max-w-md mx-auto">
+                Thank you for applying to{' '}
+                <strong className="text-slate-900 dark:text-foreground">
+                  {displayData.programName}
+                </strong>
+                .
               </p>
             </div>
 
-            {/* Simple Confirmation Details */}
-            <div className="grid gap-4 sm:grid-cols-2 rounded-2xl border border-border/80 bg-slate-50/80 dark:bg-muted/25 p-5">
+            {/* Confirmation Details Grid */}
+            <div className="grid gap-4 sm:grid-cols-2 rounded-2xl border border-slate-200/80 bg-slate-50/70 dark:bg-muted/25 p-5">
               <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Candidate Name</p>
-                <p className="font-display text-base font-bold text-foreground">
-                  {displayData.candidateName}
-                </p>
-              </div>
-              <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Application ID</p>
+                <p className="text-xs font-medium text-slate-500">Application ID</p>
                 <p className="font-mono text-base font-bold text-[#2563EB]">
                   {displayData.applicationId}
                 </p>
               </div>
               <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Submitted On</p>
-                <p className="text-sm font-semibold text-foreground">
-                  {formatDateReadable(displayData.timestamp)}
+                <p className="text-xs font-medium text-slate-500">Candidate Name</p>
+                <p className="font-display text-base font-bold text-slate-900 dark:text-foreground">
+                  {displayData.candidateName}
                 </p>
               </div>
               <div className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Confirmation Email</p>
-                <p className="text-sm font-semibold text-foreground flex items-center gap-1.5 break-all">
+                <p className="text-xs font-medium text-slate-500">Submission Time</p>
+                <p className="text-sm font-semibold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                  <Clock className="h-4 w-4 shrink-0 text-[#06B6D4]" />
+                  {formatSubmissionTime(displayData.timestamp)}
+                </p>
+              </div>
+              <div className="space-y-1">
+                <p className="text-xs font-medium text-slate-500">Email Address</p>
+                <p className="text-sm font-semibold text-slate-900 dark:text-foreground flex items-center gap-1.5 break-all">
                   <MailCheck className="h-4 w-4 shrink-0 text-[#10B981]" />
                   {displayData.email}
                 </p>
               </div>
             </div>
 
-            <div className="flex items-start gap-3 rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-4 text-xs sm:text-sm text-muted-foreground">
+            <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs sm:text-sm text-emerald-950">
               <MailCheck className="h-5 w-5 text-[#10B981] shrink-0 mt-0.5" />
               <p>
-                A confirmation email with your Application ID (
-                <strong className="text-foreground">{displayData.applicationId}</strong>) has been
-                sent to <strong className="text-foreground">{displayData.email}</strong>. You can
-                reply directly to that email for any application queries.
+                A confirmation email has been sent to your registered email address and a copy has
+                been sent to the TRUSTGRID.AI recruitment team.
               </p>
             </div>
 
@@ -135,21 +164,21 @@ export function SuccessPage() {
                 className="gap-2"
               >
                 <Download className="h-4 w-4" />
-                Download Acknowledgement
+                Download Application PDF
               </Button>
               <Button
                 type="button"
-                variant="ghost"
-                onClick={() => window.print()}
+                variant="outline"
+                onClick={() => setShowViewModal(true)}
                 className="gap-2"
               >
-                <Printer className="h-4 w-4" />
-                Print
+                <Eye className="h-4 w-4" />
+                View Application
               </Button>
               <Link to="/">
                 <Button type="button" className="gap-2">
                   <Home className="h-4 w-4" />
-                  Return to Application Form
+                  Return Home
                 </Button>
               </Link>
             </div>
@@ -157,6 +186,116 @@ export function SuccessPage() {
         </div>
       </main>
       <Footer />
+
+      {/* View Submitted Application Modal */}
+      <Dialog open={showViewModal} onOpenChange={setShowViewModal}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>Submitted Application — {displayData.applicationId}</DialogTitle>
+            <DialogDescription>
+              {displayData.candidateName} • {displayData.email} •{' '}
+              {formatSubmissionTime(displayData.timestamp)}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 text-sm pt-2">
+            {snap ? (
+              <>
+                <div className="grid gap-3 sm:grid-cols-3 rounded-xl border border-border/70 bg-slate-50 p-4 text-xs sm:text-sm">
+                  <div>
+                    <span className="text-xs text-muted-foreground block">10th Percentage</span>
+                    <span className="font-semibold">{snap.tenthPercentage}%</span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-muted-foreground block">12th Percentage</span>
+                    <span className="font-semibold">{snap.twelfthPercentage}%</span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-muted-foreground block">MPE Cut-Off</span>
+                    <span className="font-semibold">{snap.mpeCutOff} / 200</span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-muted-foreground block">Undergraduate</span>
+                    <span className="font-semibold">
+                      {snap.ugCollegeName} ({snap.ugCgpa} CGPA)
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-muted-foreground block">Preferred Domain</span>
+                    <span className="font-semibold">{snap.preferredDomain || '—'}</span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-muted-foreground block">Digital Signature</span>
+                    <span className="font-semibold">{snap.digitalSignature}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <h4 className="font-semibold mb-1.5 text-xs uppercase tracking-wide text-muted-foreground">
+                    Technical Skills
+                  </h4>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      ...(snap.programmingLanguages || []),
+                      ...(snap.frontendSkills || []),
+                      ...(snap.backendSkills || []),
+                      ...(snap.databaseSkills || []),
+                      ...(snap.cloudSkills || []),
+                      ...(snap.devopsSkills || []),
+                      ...(snap.aiMlSkills || []),
+                      ...(snap.customSkills || []),
+                    ].map((sk) => (
+                      <Badge key={sk} variant="secondary">
+                        {sk}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <h4 className="font-semibold mb-1.5 text-xs uppercase tracking-wide text-muted-foreground">
+                    Projects ({snap.projects?.length || 0})
+                  </h4>
+                  <div className="space-y-2">
+                    {(snap.projects || []).map((p, idx) => (
+                      <div key={idx} className="rounded-xl border border-border/70 p-3 text-xs">
+                        <p className="font-semibold text-sm">{p.title}</p>
+                        <p className="text-[#2563EB] font-medium">{p.techStack}</p>
+                        <p className="text-muted-foreground mt-1">{p.description}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Application ID {displayData.applicationId} confirmed for {displayData.candidateName} (
+                {displayData.email}).
+              </p>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2 border-t border-border/70">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => window.print()}
+              >
+                <Printer className="h-4 w-4" />
+                Print
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void downloadAcknowledgementPdf(displayData, logoSrc)}
+              >
+                <Download className="h-4 w-4" />
+                Download PDF
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

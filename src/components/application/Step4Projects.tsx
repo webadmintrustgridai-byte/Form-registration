@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { UseFormReturn, useFieldArray } from 'react-hook-form'
 import { FolderGit2, Plus, Trash2 } from 'lucide-react'
 import { ApplicationFormValues } from '@/types/application'
@@ -27,13 +28,31 @@ export function Step4Projects({ form }: StepProps) {
 
   const projects = watch('projects')
 
+  // Always show Project 1 initially instead of an empty list
+  useEffect(() => {
+    if (fields.length === 0) {
+      append(
+        {
+          title: '',
+          techStack: '',
+          duration: '',
+          role: '',
+          githubUrl: '',
+          liveUrl: '',
+          description: '',
+        },
+        { shouldFocus: false }
+      )
+    }
+  }, [append, fields.length])
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/70 bg-muted/20 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-4">
         <div className="space-y-0.5">
-          <p className="text-sm font-semibold text-foreground">Engineering Projects Portfolio</p>
-          <p className="text-xs text-muted-foreground">
-            Add one project to get started. Each description must be at least 100 characters.
+          <p className="text-sm font-semibold text-slate-900">Engineering Projects</p>
+          <p className="text-xs text-slate-500">
+            Showcase your flagship build. Add additional projects if you have more to highlight.
           </p>
         </div>
         <Button
@@ -54,18 +73,12 @@ export function Step4Projects({ form }: StepProps) {
           }}
         >
           <Plus className="h-4 w-4" />
-          {fields.length === 0 ? 'Add Project' : 'Add Another Project'}
+          Add Another Project
         </Button>
       </div>
 
-      {fields.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-          No project details yet. Add a project when you&apos;re ready.
-        </div>
-      )}
-
       {errors.projects?.root?.message && (
-        <p className="text-sm font-medium text-destructive">{errors.projects.root.message}</p>
+        <p className="text-sm font-medium text-amber-700">{errors.projects.root.message}</p>
       )}
 
       <div className="space-y-5">
@@ -76,18 +89,18 @@ export function Step4Projects({ form }: StepProps) {
           return (
             <div
               key={field.id}
-              className="rounded-2xl border border-border/80 bg-card/70 p-5 space-y-4 shadow-sm"
+              className="rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 space-y-5 shadow-sm"
             >
-              <div className="flex items-center justify-between border-b border-border/60 pb-3">
-                <div className="flex items-center gap-2">
-                  <div className="h-8 w-8 rounded-lg bg-blue-500/10 text-[#3B82F6] flex items-center justify-center">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
+                <div className="flex items-center gap-2.5">
+                  <div className="h-8 w-8 rounded-lg bg-blue-50 text-[#2563EB] flex items-center justify-center">
                     <FolderGit2 className="h-4 w-4" />
                   </div>
-                  <h4 className="font-display text-sm font-bold">
-                    Project #{index + 1}
+                  <h4 className="font-display text-sm sm:text-base font-bold text-slate-900">
+                    Project {index + 1}
                   </h4>
                   <Badge variant={descLen >= 100 ? 'emerald' : 'secondary'}>
-                    {descLen}/100+ chars
+                    {descLen} / 100+ chars
                   </Badge>
                 </div>
                 {fields.length > 1 && (
@@ -176,11 +189,11 @@ export function Step4Projects({ form }: StepProps) {
                 label="Project Description"
                 required
                 error={projectErr?.description?.message}
-                hint="Describe problem solved, architecture, scale/performance metrics, and your engineering decisions (min 100 chars)."
+                hint="Describe the problem solved, architecture, and measurable outcomes (minimum 100 characters)."
               >
                 <Textarea
-                  className="min-h-[110px]"
-                  placeholder="Detail the system architecture, key technical challenges solved, and measurable impact..."
+                  className="min-h-[112px]"
+                  placeholder="Share what you built, technical challenges solved, and key results..."
                   {...register(`projects.${index}.description`)}
                 />
               </FieldWrapper>

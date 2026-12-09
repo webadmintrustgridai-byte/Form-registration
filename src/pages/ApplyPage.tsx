@@ -39,22 +39,21 @@ export function ApplyPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
+    <div className="min-h-screen flex flex-col bg-slate-50/50 dark:bg-background">
       <Navbar onBeforeNavigate={handleBeforeNavigate} />
-      <main className="flex-1 py-8 sm:py-12">
-        <div className="container max-w-5xl space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-border/80 bg-white dark:bg-card p-5 shadow-sm">
-            <div className="space-y-2">
+      <main className="flex-1 py-7 sm:py-10">
+        <div className="container max-w-6xl space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl border border-slate-200/90 bg-white dark:bg-card p-5 sm:p-6 shadow-sm">
+            <div className="space-y-1.5">
               <div className="flex flex-wrap items-center gap-2">
                 <Badge variant="cyan">{PROGRAM_INFO.company}</Badge>
-                <Badge variant="emerald">{PROGRAM_INFO.shortPosition}</Badge>
+                <Badge variant="emerald">Batch: INT2028G3</Badge>
               </div>
-              <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-foreground">
+              <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-foreground">
                 {PROGRAM_INFO.programName}
               </h1>
-              <p className="text-sm text-muted-foreground">
-                Position: {PROGRAM_INFO.position} • Begin with your contact details, then complete the application at your own pace. Required fields are
-                marked with <span className="text-destructive">*</span>.
+              <p className="text-sm text-slate-600 dark:text-muted-foreground">
+                {PROGRAM_INFO.position} • Build your engineering profile freely across sections.
               </p>
             </div>
             <BrandLogo size="lg" showWordmark={false} className="shrink-0" />
@@ -69,15 +68,15 @@ export function ApplyPage() {
       <Dialog open={Boolean(pendingTarget)} onOpenChange={() => setPendingTarget(null)}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Leave application form?</DialogTitle>
+            <DialogTitle>Leave profile builder?</DialogTitle>
             <DialogDescription>
               You have unsaved changes in your current session. Your text fields are auto-saved as
-              a local draft, but uploaded files may need to be re-selected.
+              a draft, though uploaded files may need to be re-attached.
             </DialogDescription>
           </DialogHeader>
           <div className="flex justify-end gap-2 pt-2">
             <Button variant="outline" onClick={() => setPendingTarget(null)}>
-              Stay on Form
+              Stay Here
             </Button>
             <Button variant="destructive" onClick={confirmLeave}>
               Leave Page

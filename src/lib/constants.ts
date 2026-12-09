@@ -125,13 +125,14 @@ export const GENDER_OPTIONS = [
 ] as const
 
 export const WIZARD_STEPS = [
-  { id: 1, title: 'Basic Details', shortTitle: 'Basic Details', description: 'Personal information & contact' },
-  { id: 2, title: 'Academic Details', shortTitle: 'Academics', description: 'Education & resume upload' },
-  { id: 3, title: 'Technical Skills', shortTitle: 'Skills', description: 'Languages, tools & profiles' },
-  { id: 4, title: 'Projects', shortTitle: 'Projects', description: 'Engineering builds & links' },
-  { id: 5, title: 'Experience', shortTitle: 'Experience', description: 'Internships & work history' },
-  { id: 6, title: 'Assessment', shortTitle: 'Assessment', description: 'Preferences & availability' },
-  { id: 7, title: 'Review & Submit', shortTitle: 'Review', description: 'Review your application' },
+  { id: 1, title: 'Personal Profile', shortTitle: 'Personal Profile', description: 'Identity, contact & photo' },
+  { id: 2, title: 'Academic Details', shortTitle: 'Academic Details', description: '10th, 12th, UG & resume' },
+  { id: 3, title: 'Technical Skills', shortTitle: 'Technical Skills', description: 'Languages, stack & profiles' },
+  { id: 4, title: 'Extra Curricular Activities', shortTitle: 'Extra Curricular', description: 'Leadership, hackathons & awards' },
+  { id: 5, title: 'Projects', shortTitle: 'Projects', description: 'Engineering builds & links' },
+  { id: 6, title: 'Experience', shortTitle: 'Experience', description: 'Internships & work history' },
+  { id: 7, title: 'Assessment', shortTitle: 'Assessment', description: 'Domain, work mode & availability' },
+  { id: 8, title: 'Review & Submit', shortTitle: 'Review & Submit', description: 'Check details & submit' },
 ] as const
 
 export const LANDING_BENEFITS = [

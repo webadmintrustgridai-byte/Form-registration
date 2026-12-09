@@ -1,4 +1,5 @@
 import { UseFormReturn } from 'react-hook-form'
+import { CheckCircle2 } from 'lucide-react'
 import { ApplicationFormValues } from '@/types/application'
 import {
   PREFERRED_DOMAINS,
@@ -34,7 +35,7 @@ export function Step6Assessment({ form }: StepProps) {
   const workMode = watch('preferredWorkMode')
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-7">
       {/* Problem Solving Rating */}
       <FieldWrapper
         label="Problem Solving Rating"
@@ -57,14 +58,17 @@ export function Step6Assessment({ form }: StepProps) {
                   })
                 }}
                 className={cn(
-                  'rounded-xl border p-4 text-left transition-all',
+                  'rounded-2xl border p-4 text-left transition-all',
                   active
-                    ? 'border-[#3B82F6] bg-[#3B82F6]/15 shadow-sm ring-1 ring-[#3B82F6]/40'
-                    : 'border-border bg-background/60 hover:bg-muted/40'
+                    ? 'border-[#3B82F6] bg-blue-50 shadow-sm ring-2 ring-blue-500/20'
+                    : 'border-slate-200 bg-white hover:bg-slate-50'
                 )}
               >
-                <p className="font-display text-sm font-bold text-foreground">{level}</p>
-                <p className="mt-1 text-[11px] text-muted-foreground">
+                <div className="flex items-center justify-between">
+                  <p className="font-display text-sm font-bold text-slate-900">{level}</p>
+                  {active && <CheckCircle2 className="h-4 w-4 text-[#3B82F6]" />}
+                </div>
+                <p className="mt-1.5 text-[11px] text-slate-500">
                   {level === 'Beginner' && 'Core syntax & basic logic'}
                   {level === 'Intermediate' && 'DSA & clean API builds'}
                   {level === 'Advanced' && 'System design & scale'}
@@ -143,10 +147,10 @@ export function Step6Assessment({ form }: StepProps) {
                   })
                 }}
                 className={cn(
-                  'rounded-xl border px-4 py-3.5 text-center font-display text-sm font-semibold transition-all',
+                  'rounded-2xl border px-4 py-4 text-center font-display text-sm font-semibold transition-all',
                   active
-                    ? 'border-[#10B981] bg-[#10B981]/15 text-foreground shadow-sm'
-                    : 'border-border bg-background/60 text-muted-foreground hover:text-foreground'
+                    ? 'border-[#10B981] bg-emerald-50 text-[#059669] shadow-sm ring-2 ring-emerald-500/20'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
                 )}
               >
                 {mode}

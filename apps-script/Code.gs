@@ -15,6 +15,7 @@ var CONFIG = {
   ADMIN_NOTIFICATION_EMAILS: ['poojasri.trustgrid@gmail.com', 'bv@trustflow.in'],
   PHOTO_FOLDER_NAME: 'TRUSTGRID_AI_2028_Photos',
   RESUME_FOLDER_NAME: 'TRUSTGRID_AI_2028_Resumes',
+  GENERATED_PDF_FOLDER_NAME: 'TRUSTGRID_AI_2028_Candidate_PDFs',
   PROGRAM_NAME: 'TRUSTGRID.AI SDE/FDE Skill Acceleration Internship 2028',
   POSITION: 'College Graduate Engineering Trainee (GET) - G3',
   ADMIN_API_KEY: 'TGAI-ADMIN-2028', // Match VITE_RECRUITER_ACCESS_KEY
@@ -44,11 +45,12 @@ var DETAILED_HEADERS = [
   '10th School Name',
   '10th Board',
   '10th Passing Year',
-  '10th Score',
+  '10th Percentage',
   '12th/Diploma Institution',
   '12th Board',
   '12th Passing Year',
-  '12th Score',
+  '12th Percentage',
+  'MPE CutOff',
   'UG College Name',
   'UG University',
   'UG Degree',
@@ -79,6 +81,19 @@ var DETAILED_HEADERS = [
   'HackerRank URL',
   'CodeChef URL',
   'Codeforces URL',
+  'Leadership Experience',
+  'Clubs & Student Chapters',
+  'Hackathons',
+  'Technical Events',
+  'Workshops',
+  'Competitions',
+  'Sports',
+  'Volunteer Activities',
+  'NSS / NCC',
+  'Awards',
+  'Research Publications',
+  'Patents',
+  'Additional Activities',
   'Projects',
   'Internships',
   'Work Experience',
@@ -86,6 +101,7 @@ var DETAILED_HEADERS = [
   'Submission Date',
   'Photo URL',
   'Resume URL',
+  'Generated PDF URL',
   'Status',
 ];
 
@@ -311,6 +327,15 @@ function doPost(e) {
     var applicationId = body.draftApplicationId || generateUniqueId_(existingRows);
     var timestamp = new Date().toISOString();
 
+    // 6b. Generate & save Candidate Application PDF in Google Drive
+    var candidatePdf = generateAndSaveCandidatePdf_(
+      applicationId,
+      timestamp,
+      payload,
+      photoUrl,
+      resumeUrl
+    );
+
     // 7. Sanitize & persist row in primary Applications tab
     var row = [
       applicationId,
@@ -327,6 +352,8 @@ function doPost(e) {
           sanitizeObject_({
             assessment: payload.assessment,
             declaration: payload.declaration,
+            extraCurricular: payload.extraCurricular || {},
+            generatedPdfUrl: candidatePdf.previewUrl,
           })
         )
       ),
@@ -340,25 +367,43 @@ function doPost(e) {
     }
 
     // 7b. Persist every individual field in separate 'Detailed Responses' tab
-    appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeUrl);
-    logAuditEvent_('Application Submitted', applicationId, email, 'Application completed');
-
-    // 8. Send HTML Confirmation Email to Candidate
-    sendConfirmationEmail_({
-      to: email,
-      candidateName: escapeHtml_(payload.personalDetails.fullName),
-      applicationId: applicationId,
-      timestamp: timestamp,
-    });
-
-    // 9. Send Full Registration Details + Attached Resume to Admin
-    sendAdminNotificationEmail_(
+    appendDetailedRow_(
       applicationId,
       timestamp,
       payload,
       photoUrl,
       resumeUrl,
-      resumeUpload.blob
+      candidatePdf.previewUrl
+    );
+    logAuditEvent_('Application Submitted', applicationId, email, 'Application completed');
+
+    var appBaseUrl = String(payload.appBaseUrl || '').replace(/\/$/, '');
+    var viewAppUrl = appBaseUrl
+      ? appBaseUrl + '/success?id=' + encodeURIComponent(applicationId)
+      : candidatePdf.previewUrl;
+
+    // 8. Send HTML Confirmation Email to Candidate with Generated PDF attached
+    sendConfirmationEmail_({
+      to: email,
+      candidateName: escapeHtml_(payload.personalDetails.fullName),
+      applicationId: applicationId,
+      timestamp: timestamp,
+      downloadPdfUrl: candidatePdf.downloadUrl,
+      viewAppUrl: viewAppUrl,
+      pdfBlob: candidatePdf.blob,
+    });
+
+    // 9. Send Full Registration Details + Attached Resume & Candidate PDF to Recruiters
+    sendAdminNotificationEmail_(
+      applicationId,
+      timestamp,
+      payload,
+      photoUrl,
+      resumeUpload.downloadUrl,
+      candidatePdf.downloadUrl,
+      viewAppUrl,
+      resumeUpload.blob,
+      candidatePdf.blob
     );
 
     return jsonResponse({
@@ -367,6 +412,7 @@ function doPost(e) {
       timestamp: timestamp,
       photoUrl: photoUrl,
       resumeUrl: resumeUrl,
+      generatedPdfUrl: candidatePdf.previewUrl,
       message: 'Application submitted and confirmed.',
     });
   } catch (err) {
@@ -424,7 +470,21 @@ function validatePayload_(payload) {
   }
 
   var currentYear = new Date().getFullYear();
+  var tenth = a.tenth || {};
+  var twelfth = a.twelfth || {};
   var ug = a.undergraduate || {};
+  var tenthPct = Number(tenth.percentage !== undefined ? tenth.percentage : tenth.score);
+  var twelfthPct = Number(twelfth.percentage !== undefined ? twelfth.percentage : twelfth.score);
+  var mpeCutOff = Number(twelfth.mpeCutOff || 0);
+  if (isNaN(tenthPct) || tenthPct < 0 || tenthPct > 100) {
+    return '10th Percentage must be between 0 and 100.';
+  }
+  if (isNaN(twelfthPct) || twelfthPct < 0 || twelfthPct > 100) {
+    return '12th Percentage must be between 0 and 100.';
+  }
+  if (isNaN(mpeCutOff) || mpeCutOff < 0 || mpeCutOff > 200) {
+    return 'MPE Cut-Off must be between 0 and 200.';
+  }
   if (Number(ug.passingYear) > currentYear) {
     return 'Passing year cannot exceed current year (' + currentYear + ').';
   }
@@ -538,7 +598,155 @@ function uploadFileToDrive_(fileObj, folderName, prefix, allowedMimes, maxBytes,
 
   return {
     url: 'https://drive.google.com/file/d/' + driveFile.getId() + '/preview',
+    downloadUrl: 'https://drive.google.com/uc?export=download&id=' + driveFile.getId(),
     blob: blob,
+  };
+}
+
+function generateAndSaveCandidatePdf_(applicationId, timestamp, payload, photoUrl, resumeUrl) {
+  var p = payload.personalDetails || {};
+  var a = payload.academicDetails || {};
+  var tenth = a.tenth || {};
+  var twelfth = a.twelfth || {};
+  var ug = a.undergraduate || {};
+  var pg = a.postgraduate || {};
+  var s = payload.skills || {};
+  var extra = payload.extraCurricular || {};
+  var projects = payload.projects || [];
+  var exp = payload.experience || {};
+  var assess = payload.assessment || {};
+  var decl = payload.declaration || {};
+
+  var formattedTime = Utilities.formatDate(
+    new Date(timestamp),
+    Session.getScriptTimeZone() || 'Asia/Kolkata',
+    'dd MMM yyyy, hh:mm a z'
+  );
+
+  var allSkills = [].concat(
+    s.programmingLanguages || [],
+    s.frontendSkills || [],
+    s.backendSkills || [],
+    s.databaseSkills || [],
+    s.cloudSkills || [],
+    s.devopsSkills || [],
+    s.aiMlSkills || [],
+    s.customSkills || []
+  );
+
+  var extraRows = [
+    ['Leadership Positions', extra.leadershipPositions],
+    ['Clubs & Student Chapters', extra.clubsChapters],
+    ['Hackathons', extra.hackathonsParticipated],
+    ['Technical Events', extra.technicalEvents],
+    ['Workshops', extra.workshopsAttended],
+    ['Competitions Won', extra.competitionsWon],
+    ['Sports', extra.sportsParticipation],
+    ['Volunteer Activities', extra.volunteerActivities],
+    ['NSS / NCC', extra.nssNccParticipation],
+    ['Awards & Achievements', extra.awardsAchievements],
+    ['Research Publications', extra.researchPublications],
+    ['Patents', extra.patents],
+    ['Additional Activities', extra.additionalActivities],
+  ].filter(function (pair) {
+    return pair[1] && String(pair[1]).trim().length > 0;
+  });
+
+  var extraHtml = extraRows.length
+    ? extraRows
+        .map(function (pair) {
+          return (
+            '<tr><td style="padding:5px 8px;color:#475569;width:32%;font-weight:600;">' +
+            escapeHtml_(pair[0]) +
+            '</td><td style="padding:5px 8px;color:#0F172A;">' +
+            escapeHtml_(pair[1]) +
+            '</td></tr>'
+          );
+        })
+        .join('')
+    : '<tr><td style="padding:6px 8px;color:#64748B;">None provided</td></tr>';
+
+  var projectsHtml = projects
+    .map(function (pr, idx) {
+      return (
+        '<div style="margin-bottom:10px;padding:10px;border:1px solid #E2E8F0;border-radius:8px;">' +
+        '<div style="font-weight:700;color:#0F172A;">' + (idx + 1) + '. ' + escapeHtml_(pr.title) + '</div>' +
+        '<div style="font-size:11px;color:#2563EB;margin:2px 0;">' + escapeHtml_(pr.techStack) + ' • ' + escapeHtml_(pr.role) + ' (' + escapeHtml_(pr.duration) + ')</div>' +
+        '<div style="font-size:11px;color:#334155;">' + escapeHtml_(pr.description) + '</div>' +
+        '</div>'
+      );
+    })
+    .join('');
+
+  var expHtml = '';
+  (exp.internships || []).forEach(function (i, idx) {
+    expHtml += '<div style="margin-bottom:4px;"><strong>Internship ' + (idx + 1) + ':</strong> ' + escapeHtml_(i.companyName) + ' — ' + escapeHtml_(i.role) + ' (' + escapeHtml_(i.duration) + ')</div>';
+  });
+  (exp.workExperiences || []).forEach(function (w, idx) {
+    expHtml += '<div style="margin-bottom:4px;"><strong>Work ' + (idx + 1) + ':</strong> ' + escapeHtml_(w.companyName) + ' — ' + escapeHtml_(w.designation) + ' (' + escapeHtml_(w.duration) + ')</div>';
+  });
+  if (!expHtml) expHtml = '<div style="color:#64748B;">No prior internship or work experience</div>';
+
+  var pdfHtml =
+    '<!DOCTYPE html><html><head><meta charset="utf-8"><style>' +
+    'body{font-family:Arial,Helvetica,sans-serif;color:#0F172A;margin:24px;font-size:12px;line-height:1.5;}' +
+    '.header{background:#0F172A;color:#FFFFFF;padding:18px 22px;border-radius:10px;border-bottom:4px solid #2563EB;}' +
+    '.title{font-size:20px;font-weight:800;letter-spacing:0.5px;}' +
+    '.sub{font-size:11px;color:#93C5FD;margin-top:3px;}' +
+    '.idbox{margin:14px 0;padding:12px 16px;background:#EFF6FF;border:1px solid #BFDBFE;border-radius:8px;}' +
+    '.sec{margin-top:16px;font-size:12px;font-weight:700;text-transform:uppercase;color:#1E3A8A;background:#F1F5F9;padding:6px 10px;border-left:4px solid #2563EB;}' +
+    'table{width:100%;border-collapse:collapse;margin-top:6px;font-size:11.5px;}' +
+    'td{border-bottom:1px solid #F1F5F9;vertical-align:top;}' +
+    '.footer{margin-top:26px;padding-top:10px;border-top:1px solid #CBD5E1;font-size:10px;color:#64748B;text-align:center;}' +
+    '</style></head><body>' +
+    '<div class="header">' +
+    '<div class="title">TRUSTGRID.AI</div>' +
+    '<div class="sub">' + CONFIG.PROGRAM_NAME + ' • ' + CONFIG.POSITION + '</div>' +
+    '</div>' +
+    '<div class="idbox">' +
+    '<strong>Application ID:</strong> <span style="color:#2563EB;font-family:monospace;font-size:14px;">' + applicationId + '</span>' +
+    ' &nbsp;|&nbsp; <strong>Submitted:</strong> ' + formattedTime +
+    '</div>' +
+    '<div class="sec">Candidate Information</div>' +
+    '<table>' +
+    '<tr><td style="padding:5px 8px;width:32%;font-weight:600;color:#475569;">Full Name</td><td style="padding:5px 8px;">' + escapeHtml_(p.fullName) + ' (' + escapeHtml_(p.gender) + ')</td></tr>' +
+    '<tr><td style="padding:5px 8px;font-weight:600;color:#475569;">Email &amp; Mobile</td><td style="padding:5px 8px;">' + escapeHtml_(p.email) + ' • ' + escapeHtml_(p.mobileNumber) + '</td></tr>' +
+    '<tr><td style="padding:5px 8px;font-weight:600;color:#475569;">Address</td><td style="padding:5px 8px;">' + escapeHtml_(p.currentAddress) + ', ' + escapeHtml_(p.city) + ', ' + escapeHtml_(p.state) + ', ' + escapeHtml_(p.country) + ' - ' + escapeHtml_(p.pincode) + '</td></tr>' +
+    '<tr><td style="padding:5px 8px;font-weight:600;color:#475569;">Profiles</td><td style="padding:5px 8px;">LinkedIn: ' + escapeHtml_(p.linkedinUrl) + ' | GitHub: ' + escapeHtml_(p.githubUrl) + '</td></tr>' +
+    '</table>' +
+    '<div class="sec">Academic Details</div>' +
+    '<table>' +
+    '<tr><td style="padding:5px 8px;width:32%;font-weight:600;color:#475569;">10th Standard</td><td style="padding:5px 8px;">' + escapeHtml_(tenth.schoolName) + ' (' + escapeHtml_(tenth.board) + ', ' + (tenth.passingYear || '') + ') — <strong>' + (tenth.percentage !== undefined ? tenth.percentage : tenth.score) + '%</strong></td></tr>' +
+    '<tr><td style="padding:5px 8px;font-weight:600;color:#475569;">12th / Diploma</td><td style="padding:5px 8px;">' + escapeHtml_(twelfth.institutionName) + ' (' + escapeHtml_(twelfth.board) + ', ' + (twelfth.passingYear || '') + ') — <strong>' + (twelfth.percentage !== undefined ? twelfth.percentage : twelfth.score) + '%</strong> | MPE Cut-Off: <strong>' + (twelfth.mpeCutOff || 0) + '/200</strong></td></tr>' +
+    '<tr><td style="padding:5px 8px;font-weight:600;color:#475569;">Undergraduate</td><td style="padding:5px 8px;">' + escapeHtml_(ug.degree) + ' in ' + escapeHtml_(ug.branch) + ', ' + escapeHtml_(ug.collegeName) + ' (' + escapeHtml_(ug.university) + ') — CGPA: <strong>' + ug.cgpa + '</strong> (' + ug.passingYear + ')</td></tr>' +
+    (pg && pg.collegeName ? '<tr><td style="padding:5px 8px;font-weight:600;color:#475569;">Postgraduate</td><td style="padding:5px 8px;">' + escapeHtml_(pg.degree) + ' at ' + escapeHtml_(pg.collegeName) + '</td></tr>' : '') +
+    '<tr><td style="padding:5px 8px;font-weight:600;color:#475569;">Backlogs &amp; Gap</td><td style="padding:5px 8px;">Current: ' + (a.currentBacklogs || 0) + ' • History: ' + escapeHtml_(a.historyOfBacklogs) + ' • Gap: ' + escapeHtml_(a.academicGap) + '</td></tr>' +
+    '</table>' +
+    '<div class="sec">Technical Skills</div>' +
+    '<p style="margin:6px 0;"><strong>Languages:</strong> ' + escapeHtml_((s.programmingLanguages || []).join(', ')) + '<br/><strong>All Technical Skills:</strong> ' + escapeHtml_(allSkills.join(', ')) + '</p>' +
+    '<div class="sec">Extra Curricular Activities</div>' +
+    '<table>' + extraHtml + '</table>' +
+    '<div class="sec">Projects</div>' +
+    '<div style="margin-top:6px;">' + projectsHtml + '</div>' +
+    '<div class="sec">Experience &amp; Assessment</div>' +
+    '<div style="margin-top:6px;">' + expHtml + '</div>' +
+    '<p style="margin:6px 0;"><strong>Preferred Domain:</strong> ' + escapeHtml_(assess.preferredDomain) + ' • <strong>Work Mode:</strong> ' + escapeHtml_(assess.preferredWorkMode) + ' • <strong>Rating:</strong> ' + escapeHtml_(assess.problemSolvingRating) + '</p>' +
+    '<div class="sec">Declaration</div>' +
+    '<p style="margin:6px 0;">Undertaking &amp; Consent Accepted • Digital Signature: <strong>' + escapeHtml_(decl.digitalSignature) + '</strong> • Date: ' + escapeHtml_(decl.submissionDate) + '</p>' +
+    '<div class="footer">TRUSTGRID.AI • Generated on ' + formattedTime + '</div>' +
+    '</body></html>';
+
+  var pdfBlob = Utilities.newBlob(pdfHtml, 'text/html', applicationId + '.html').getAs('application/pdf');
+  pdfBlob.setName(applicationId + '_Application.pdf');
+
+  var folder = getOrCreateFolder_(CONFIG.GENERATED_PDF_FOLDER_NAME);
+  var pdfFile = folder.createFile(pdfBlob);
+  pdfFile.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+
+  return {
+    previewUrl: 'https://drive.google.com/file/d/' + pdfFile.getId() + '/preview',
+    downloadUrl: 'https://drive.google.com/uc?export=download&id=' + pdfFile.getId(),
+    blob: pdfBlob,
   };
 }
 
@@ -660,6 +868,7 @@ function getOrInitSheet_() {
   // Also ensure Detailed Responses & Summary tabs exist whenever Applications is initialized
   getOrInitDetailedSheet_();
   getOrInitSummarySheet_();
+  getOrCreateFolder_(CONFIG.GENERATED_PDF_FOLDER_NAME);
   return sheet;
 }
 
@@ -669,9 +878,9 @@ function getOrInitDetailedSheet_() {
   if (!sheet) {
     sheet = ss.insertSheet(CONFIG.DETAILED_SHEET_NAME);
   }
-  if (sheet.getLastRow() === 0) {
-    sheet.appendRow(DETAILED_HEADERS);
+  if (sheet.getLastRow() === 0 || (sheet.getLastRow() === 1 && sheet.getLastColumn() < DETAILED_HEADERS.length)) {
     sheet.getRange(1, 1, 1, DETAILED_HEADERS.length)
+      .setValues([DETAILED_HEADERS])
       .setFontWeight('bold')
       .setBackground('#0F172A')
       .setFontColor('#FFFFFF');
@@ -693,9 +902,9 @@ function getOrInitSummarySheet_() {
       .setBackground('#2563EB')
       .setFontColor('#FFFFFF');
     sheet.getRange('A2:B5').setValues([
-      ['Total Applications', "=MAX(0, COUNTA('Detailed Responses'!A2:A))"],
-      ['Submitted Status Count', "=COUNTIF('Detailed Responses'!BK2:BK, \"Submitted\")"],
-      ['Unique Colleges', "=IF(COUNTA('Detailed Responses'!Z2:Z)=0, 0, COUNTA(UNIQUE('Detailed Responses'!Z2:Z)))"],
+      ['Total Applications', "=COUNTIF('Applications'!K2:K, \"Submitted\")"],
+      ['Draft Applications', "=COUNTIF('Applications'!K2:K, \"Draft\")"],
+      ['Unique Colleges', "=IF(COUNTA('Detailed Responses'!AA2:AA)=0, 0, COUNTA(UNIQUE('Detailed Responses'!AA2:AA)))"],
       ['Last Updated', '=NOW()'],
     ]);
     sheet.getRange('A2:A5').setFontWeight('bold');
@@ -733,7 +942,7 @@ function clearAllApplicationRows_() {
   }
 }
 
-function appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeUrl) {
+function appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeUrl, generatedPdfUrl) {
   var detailedSheet = getOrInitDetailedSheet_();
   var p = payload.personalDetails || {};
   var a = payload.academicDetails || {};
@@ -743,6 +952,7 @@ function appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeU
   var pg = a.postgraduate || {};
   var s = payload.skills || {};
   var coding = s.codingProfiles || {};
+  var extra = payload.extraCurricular || {};
   var projects = payload.projects || [];
   var exp = payload.experience || {};
   var decl = payload.declaration || {};
@@ -802,11 +1012,12 @@ function appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeU
     safeCell_(tenth.schoolName || ''),
     safeCell_(tenth.board || ''),
     tenth.passingYear || '',
-    tenth.score !== undefined ? tenth.score + ' (' + (tenth.scoreType || '') + ')' : '',
+    tenth.percentage !== undefined ? tenth.percentage : (tenth.score !== undefined ? tenth.score : ''),
     safeCell_(twelfth.institutionName || ''),
     safeCell_(twelfth.board || ''),
     twelfth.passingYear || '',
-    twelfth.score !== undefined ? twelfth.score + ' (' + (twelfth.scoreType || '') + ')' : '',
+    twelfth.percentage !== undefined ? twelfth.percentage : (twelfth.score !== undefined ? twelfth.score : ''),
+    twelfth.mpeCutOff !== undefined ? twelfth.mpeCutOff : '',
     safeCell_(ug.collegeName || ''),
     safeCell_(ug.university || ''),
     safeCell_(ug.degree || ''),
@@ -837,6 +1048,19 @@ function appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeU
     safeCell_(coding.hackerrankUrl || ''),
     safeCell_(coding.codechefUrl || ''),
     safeCell_(coding.codeforcesUrl || ''),
+    safeCell_(extra.leadershipPositions || ''),
+    safeCell_(extra.clubsChapters || ''),
+    safeCell_(extra.hackathonsParticipated || ''),
+    safeCell_(extra.technicalEvents || ''),
+    safeCell_(extra.workshopsAttended || ''),
+    safeCell_(extra.competitionsWon || ''),
+    safeCell_(extra.sportsParticipation || ''),
+    safeCell_(extra.volunteerActivities || ''),
+    safeCell_(extra.nssNccParticipation || ''),
+    safeCell_(extra.awardsAchievements || ''),
+    safeCell_(extra.researchPublications || ''),
+    safeCell_(extra.patents || ''),
+    safeCell_(extra.additionalActivities || ''),
     safeCell_(projectsSummary),
     safeCell_(internshipsSummary),
     safeCell_(workSummary),
@@ -844,6 +1068,7 @@ function appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeU
     safeCell_(decl.submissionDate || ''),
     photoUrl,
     resumeUrl,
+    generatedPdfUrl || '',
     'Submitted',
   ];
 
@@ -866,6 +1091,15 @@ function getAllApplicationsForDashboard_() {
       var exp = JSON.parse(String(r[6]).replace(/^'/, ''));
       var meta = r[9] ? JSON.parse(String(r[9]).replace(/^'/, '')) : {};
       var assessment = meta.assessment || {};
+      var extraCurricular = meta.extraCurricular || {};
+      var tenth = academic.tenth || {};
+      var twelfth = academic.twelfth || {};
+      var extraCount = 0;
+      for (var ek in extraCurricular) {
+        if (Object.prototype.hasOwnProperty.call(extraCurricular, ek) && String(extraCurricular[ek] || '').trim()) {
+          extraCount++;
+        }
+      }
 
       var allSkills = [].concat(
         skills.programmingLanguages || [],
@@ -890,6 +1124,9 @@ function getAllApplicationsForDashboard_() {
         country: personal.country || '',
         linkedinUrl: personal.linkedinUrl || '',
         githubUrl: personal.githubUrl || '',
+        tenthPercentage: Number(tenth.percentage !== undefined ? tenth.percentage : (tenth.score || 0)),
+        twelfthPercentage: Number(twelfth.percentage !== undefined ? twelfth.percentage : (twelfth.score || 0)),
+        mpeCutOff: Number(twelfth.mpeCutOff || 0),
         collegeName: (academic.undergraduate && academic.undergraduate.collegeName) || '',
         degree: (academic.undergraduate && academic.undergraduate.degree) || '',
         branch: (academic.undergraduate && academic.undergraduate.branch) || '',
@@ -897,6 +1134,10 @@ function getAllApplicationsForDashboard_() {
         passingYear: Number((academic.undergraduate && academic.undergraduate.passingYear) || 0),
         programmingLanguages: skills.programmingLanguages || [],
         allSkills: allSkills,
+        extraCurricular: extraCurricular,
+        extraCurricularScore: extraCount,
+        hasHackathon: Boolean(String(extraCurricular.hackathonsParticipated || '').trim()),
+        hasLeadership: Boolean(String(extraCurricular.leadershipPositions || '').trim()),
         projectsCount: projects.length || 0,
         projects: projects || [],
         internshipsCount: (exp.internships && exp.internships.length) || 0,
@@ -908,6 +1149,7 @@ function getAllApplicationsForDashboard_() {
         availableJoiningDate: assessment.availableJoiningDate || '',
         photoUrl: String(r[7] || ''),
         resumeUrl: String(r[8] || ''),
+        generatedPdfUrl: meta.generatedPdfUrl || '',
         status: String(r[10] || 'Submitted'),
       });
     } catch (ignore) {}
@@ -921,8 +1163,7 @@ function getAllApplicationsForDashboard_() {
  * ========================================================================== */
 
 function sendConfirmationEmail_(info) {
-  var subject =
-    'Application Confirmed: ' + info.applicationId + ' | ' + CONFIG.PROGRAM_NAME;
+  var subject = 'TRUSTGRID.AI - Application Successfully Submitted';
 
   var formattedDate = Utilities.formatDate(
     new Date(info.timestamp),
@@ -940,27 +1181,23 @@ function sendConfirmationEmail_(info) {
     '<div style="padding:28px;">' +
     '<div style="display:inline-block;background:#ECFDF5;color:#059669;border:1px solid #A7F3D0;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:700;margin-bottom:16px;">Application Confirmed</div>' +
     '<p style="margin:0 0 12px;font-size:16px;color:#0F172A;">Dear <strong>' + info.candidateName + '</strong>,</p>' +
-    '<p style="margin:0 0 20px;font-size:14px;color:#475569;line-height:1.65;">' +
-    'Thank you for applying for the <strong>' + CONFIG.POSITION + '</strong> role under the ' +
-    '<strong>' + CONFIG.PROGRAM_NAME + '</strong>. Your application, academic details, and documents have been received and recorded in our recruitment system.' +
+    '<p style="margin:0 0 18px;font-size:14px;color:#475569;line-height:1.65;">' +
+    'Thank you for applying for the <strong>TRUSTGRID.AI SDE/FDE Skill Acceleration Internship 2028</strong>.' +
     '</p>' +
-    '<div style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:12px;padding:18px;margin-bottom:22px;">' +
-    '<table style="width:100%;border-collapse:collapse;font-size:13px;">' +
-    '<tr><td style="padding:7px 0;color:#64748B;">Application ID</td><td style="padding:7px 0;color:#2563EB;font-weight:700;text-align:right;font-family:monospace;">' + info.applicationId + '</td></tr>' +
-    '<tr><td style="padding:7px 0;color:#64748B;">Program</td><td style="padding:7px 0;color:#0F172A;font-weight:600;text-align:right;">' + CONFIG.PROGRAM_NAME + '</td></tr>' +
-    '<tr><td style="padding:7px 0;color:#64748B;">Position</td><td style="padding:7px 0;color:#0F172A;font-weight:600;text-align:right;">' + CONFIG.POSITION + '</td></tr>' +
-    '<tr><td style="padding:7px 0;color:#64748B;">Submitted On</td><td style="padding:7px 0;color:#059669;font-weight:600;text-align:right;">' + formattedDate + '</td></tr>' +
-    '</table>' +
+    '<div style="background:#EFF6FF;border:1px solid #BFDBFE;border-radius:12px;padding:18px;margin-bottom:18px;">' +
+    '<div style="font-size:12px;color:#475569;margin-bottom:4px;">Your Application ID:</div>' +
+    '<div style="font-size:20px;font-weight:800;color:#2563EB;font-family:monospace;">' + info.applicationId + '</div>' +
+    '<div style="font-size:12px;color:#059669;margin-top:6px;">Submitted on ' + formattedDate + '</div>' +
     '</div>' +
-    '<div style="background:#EFF6FF;border-left:4px solid #2563EB;padding:12px 16px;border-radius:8px;margin-bottom:20px;">' +
-    '<p style="margin:0;font-size:13px;color:#1E3A8A;line-height:1.5;">' +
-    '<strong>Next Steps:</strong> Shortlisted candidates will receive technical assessment invitations by email. Please keep your Application ID for reference. You may reply directly to this email if you need any assistance.' +
-    '</p>' +
+    '<p style="margin:0 0 20px;font-size:14px;color:#334155;">Please find your application acknowledgement attached.</p>' +
+    '<div style="margin-bottom:24px;">' +
+    '<a href="' + info.downloadPdfUrl + '" style="display:inline-block;background:#2563EB;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:13px;padding:11px 18px;border-radius:10px;margin-right:10px;margin-bottom:8px;">Download Application PDF</a>' +
+    '<a href="' + info.viewAppUrl + '" style="display:inline-block;background:#F1F5F9;color:#0F172A;border:1px solid #CBD5E1;text-decoration:none;font-weight:600;font-size:13px;padding:11px 18px;border-radius:10px;margin-bottom:8px;">View Submitted Application</a>' +
     '</div>' +
     '<p style="margin:0;font-size:13px;color:#475569;">Warm regards,<br/><strong>TRUSTGRID.AI Talent Engineering Team</strong></p>' +
     '</div>' +
     '<div style="padding:14px 28px;background:#F1F5F9;border-top:1px solid #E2E8F0;font-size:11px;color:#64748B;text-align:center;">' +
-    'TRUSTGRID.AI Recruitment Portal • Automated Confirmation' +
+    'TRUSTGRID.AI • Automated Recruitment Confirmation' +
     '</div>' +
     '</div>' +
     '</div>';
@@ -971,6 +1208,7 @@ function sendConfirmationEmail_(info) {
     htmlBody: htmlBody,
     name: 'TRUSTGRID.AI Talent Engineering',
     replyTo: 'webadmin.trustgrid.ai@gmail.com',
+    attachments: info.pdfBlob ? [info.pdfBlob] : [],
   });
 }
 
@@ -979,56 +1217,26 @@ function sendAdminNotificationEmail_(
   timestamp,
   payload,
   photoUrl,
-  resumeUrl,
-  resumeBlob
+  resumeDownloadUrl,
+  pdfDownloadUrl,
+  viewAppUrl,
+  resumeBlob,
+  candidatePdfBlob
 ) {
   var p = payload.personalDetails || {};
   var a = payload.academicDetails || {};
+  var tenth = a.tenth || {};
+  var twelfth = a.twelfth || {};
   var ug = a.undergraduate || {};
-  var s = payload.skills || {};
-  var projects = payload.projects || [];
-  var exp = payload.experience || {};
+  var assess = payload.assessment || {};
 
-  var allSkillsList = [].concat(
-    s.programmingLanguages || [],
-    s.frontendSkills || [],
-    s.backendSkills || [],
-    s.databaseSkills || [],
-    s.cloudSkills || [],
-    s.devopsSkills || [],
-    s.aiMlSkills || [],
-    s.customSkills || []
-  );
-
-  var projectsHtml = projects
-    .map(function (pr, idx) {
-      return (
-        '<li style="margin-bottom:8px;"><strong>' +
-        escapeHtml_(pr.title) +
-        '</strong> (' +
-        escapeHtml_(pr.techStack) +
-        ') — ' +
-        escapeHtml_(pr.role) +
-        ', ' +
-        escapeHtml_(pr.duration) +
-        '<br/><span style="color:#475569;font-size:12px;">' +
-        escapeHtml_(pr.description) +
-        '</span></li>'
-      );
-    })
-    .join('');
-
-  var adminSubject =
-    'New Form Registration Received: ' +
-    applicationId +
-    ' - ' +
-    (p.fullName || 'Candidate');
+  var adminSubject = 'New TRUSTGRID.AI Internship Application Received';
 
   var adminHtml =
     '<div style="font-family:Inter,Arial,sans-serif;background:#F8FAFC;padding:24px;color:#0F172A;">' +
     '<div style="max-width:680px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;">' +
     '<div style="background:#0F172A;padding:20px 24px;color:#FFFFFF;">' +
-    '<div style="font-size:18px;font-weight:800;">TRUSTGRID.AI — New Candidate Registration</div>' +
+    '<div style="font-size:18px;font-weight:800;">New TRUSTGRID.AI Internship Application Received</div>' +
     '<div style="font-size:12px;color:#93C5FD;margin-top:4px;">' +
     CONFIG.PROGRAM_NAME +
     ' • ' +
@@ -1036,23 +1244,31 @@ function sendAdminNotificationEmail_(
     '</div>' +
     '</div>' +
     '<div style="padding:24px;font-size:13px;line-height:1.6;">' +
-    '<p style="margin-top:0;">A new candidate registration has been received and stored in Google Sheets. Their PDF resume is attached to this email.</p>' +
-    '<table style="width:100%;border-collapse:collapse;margin-bottom:16px;">' +
-    '<tr><td style="padding:6px 0;color:#64748B;width:160px;">Application ID</td><td style="padding:6px 0;font-weight:700;color:#2563EB;">' + applicationId + '</td></tr>' +
-    '<tr><td style="padding:6px 0;color:#64748B;">Timestamp</td><td style="padding:6px 0;">' + escapeHtml_(timestamp) + '</td></tr>' +
-    '<tr><td style="padding:6px 0;color:#64748B;">Full Name</td><td style="padding:6px 0;font-weight:600;">' + escapeHtml_(p.fullName) + ' (' + escapeHtml_(p.gender) + ')</td></tr>' +
-    '<tr><td style="padding:6px 0;color:#64748B;">Email / Mobile</td><td style="padding:6px 0;">' + escapeHtml_(p.email) + ' • ' + escapeHtml_(p.mobileNumber) + '</td></tr>' +
-    '<tr><td style="padding:6px 0;color:#64748B;">Location</td><td style="padding:6px 0;">' + escapeHtml_(p.city) + ', ' + escapeHtml_(p.state) + ', ' + escapeHtml_(p.country) + ' - ' + escapeHtml_(p.pincode) + '</td></tr>' +
-    '<tr><td style="padding:6px 0;color:#64748B;">LinkedIn / GitHub</td><td style="padding:6px 0;"><a href="' + escapeHtml_(p.linkedinUrl) + '">LinkedIn</a> • <a href="' + escapeHtml_(p.githubUrl) + '">GitHub</a></td></tr>' +
-    '<tr><td style="padding:6px 0;color:#64748B;">Undergraduate</td><td style="padding:6px 0;">' + escapeHtml_(ug.collegeName) + ' — ' + escapeHtml_(ug.degree) + ' (' + escapeHtml_(ug.branch) + '), CGPA: ' + ug.cgpa + ', Year: ' + ug.passingYear + '</td></tr>' +
-    '<tr><td style="padding:6px 0;color:#64748B;">Skills</td><td style="padding:6px 0;">' + escapeHtml_(allSkillsList.join(', ')) + '</td></tr>' +
-    '<tr><td style="padding:6px 0;color:#64748B;">Internships / Work</td><td style="padding:6px 0;">' + (exp.internships || []).length + ' internship(s), ' + (exp.workExperiences || []).length + ' work experience(s)</td></tr>' +
-    '<tr><td style="padding:6px 0;color:#64748B;">Drive Links</td><td style="padding:6px 0;"><a href="' + photoUrl + '">Candidate Photo</a> • <a href="' + resumeUrl + '">Resume PDF</a></td></tr>' +
+    '<table style="width:100%;border-collapse:collapse;margin-bottom:20px;">' +
+    '<tr><td style="padding:7px 0;color:#64748B;width:160px;">Application ID</td><td style="padding:7px 0;font-weight:700;color:#2563EB;font-family:monospace;">' + applicationId + '</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">Name</td><td style="padding:7px 0;font-weight:600;">' + escapeHtml_(p.fullName) + '</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">Email</td><td style="padding:7px 0;">' + escapeHtml_(p.email) + '</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">Mobile Number</td><td style="padding:7px 0;">' + escapeHtml_(p.mobileNumber) + '</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">College</td><td style="padding:7px 0;">' + escapeHtml_(ug.collegeName) + '</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">Degree</td><td style="padding:7px 0;">' + escapeHtml_(ug.degree) + '</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">Branch</td><td style="padding:7px 0;">' + escapeHtml_(ug.branch) + '</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">CGPA</td><td style="padding:7px 0;font-weight:600;">' + ug.cgpa + '</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">10th / 12th / MPE</td><td style="padding:7px 0;">10th: ' + (tenth.percentage || tenth.score || 0) + '% • 12th: ' + (twelfth.percentage || twelfth.score || 0) + '% • MPE Cut-Off: ' + (twelfth.mpeCutOff || 0) + '/200</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">Preferred Domain</td><td style="padding:7px 0;font-weight:600;">' + escapeHtml_(assess.preferredDomain || 'Full Stack Engineering') + '</td></tr>' +
+    '<tr><td style="padding:7px 0;color:#64748B;">Photo URL</td><td style="padding:7px 0;"><a href="' + photoUrl + '">View Candidate Photo</a></td></tr>' +
     '</table>' +
-    '<div style="margin-top:12px;"><strong>Projects:</strong><ul style="padding-left:18px;margin-top:6px;">' + projectsHtml + '</ul></div>' +
+    '<div style="padding-top:12px;border-top:1px solid #E2E8F0;">' +
+    '<a href="' + viewAppUrl + '" style="display:inline-block;background:#0F172A;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:12px;padding:10px 16px;border-radius:8px;margin-right:8px;margin-bottom:8px;">View Application</a>' +
+    '<a href="' + resumeDownloadUrl + '" style="display:inline-block;background:#2563EB;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:12px;padding:10px 16px;border-radius:8px;margin-right:8px;margin-bottom:8px;">Download Resume</a>' +
+    '<a href="' + pdfDownloadUrl + '" style="display:inline-block;background:#10B981;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:12px;padding:10px 16px;border-radius:8px;margin-bottom:8px;">Download Candidate PDF</a>' +
+    '</div>' +
     '</div>' +
     '</div>' +
     '</div>';
+
+  var attachments = [];
+  if (resumeBlob) attachments.push(resumeBlob);
+  if (candidatePdfBlob) attachments.push(candidatePdfBlob);
 
   MailApp.sendEmail({
     to: CONFIG.ADMIN_NOTIFICATION_EMAILS.join(','),
@@ -1060,7 +1276,7 @@ function sendAdminNotificationEmail_(
     htmlBody: adminHtml,
     name: 'TRUSTGRID.AI Recruitment System',
     replyTo: p.email || 'webadmin.trustgrid.ai@gmail.com',
-    attachments: resumeBlob ? [resumeBlob] : [],
+    attachments: attachments,
   });
 }
 

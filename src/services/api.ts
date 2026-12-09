@@ -1,7 +1,9 @@
 import { PROGRAM_INFO } from '@/lib/constants'
 import { normalizePhone, sanitizeText } from '@/lib/utils'
+import { generateCandidateApplicationPdfBase64 } from '@/services/pdfGenerator'
 import {
   ApplicationFormValues,
+  ExtraCurricularDetails,
   RecruiterCandidateRecord,
   SubmissionResult,
 } from '@/types/application'
@@ -112,11 +114,32 @@ export async function createApplicationDraft(details: {
   return applicationId
 }
 
-function sanitizePayload(values: ApplicationFormValues) {
+function sanitizePayload(
+  values: ApplicationFormValues,
+  generatedPdfBase64?: string
+) {
+  const extra = values.extraCurricular || {}
+  const sanitizedExtra: ExtraCurricularDetails = {
+    leadershipPositions: sanitizeText(extra.leadershipPositions || ''),
+    clubsChapters: sanitizeText(extra.clubsChapters || ''),
+    hackathonsParticipated: sanitizeText(extra.hackathonsParticipated || ''),
+    technicalEvents: sanitizeText(extra.technicalEvents || ''),
+    workshopsAttended: sanitizeText(extra.workshopsAttended || ''),
+    competitionsWon: sanitizeText(extra.competitionsWon || ''),
+    sportsParticipation: sanitizeText(extra.sportsParticipation || ''),
+    volunteerActivities: sanitizeText(extra.volunteerActivities || ''),
+    nssNccParticipation: sanitizeText(extra.nssNccParticipation || ''),
+    awardsAchievements: sanitizeText(extra.awardsAchievements || ''),
+    researchPublications: sanitizeText(extra.researchPublications || ''),
+    patents: sanitizeText(extra.patents || ''),
+    additionalActivities: sanitizeText(extra.additionalActivities || ''),
+  }
+
   return {
     websiteTrap: values.websiteTrap || '',
     programName: PROGRAM_INFO.programName,
     position: PROGRAM_INFO.position,
+    appBaseUrl: typeof window !== 'undefined' ? window.location.origin : '',
     personalDetails: {
       fullName: sanitizeText(values.fullName),
       gender: values.gender,
@@ -143,15 +166,18 @@ function sanitizePayload(values: ApplicationFormValues) {
         schoolName: sanitizeText(values.tenthSchoolName),
         board: sanitizeText(values.tenthBoard),
         passingYear: Number(values.tenthPassingYear),
-        scoreType: values.tenthScoreType,
-        score: Number(values.tenthScore),
+        percentage: Number(values.tenthPercentage),
+        scoreType: 'Percentage',
+        score: Number(values.tenthPercentage),
       },
       twelfth: {
         institutionName: sanitizeText(values.twelfthInstitutionName),
         board: sanitizeText(values.twelfthBoard),
         passingYear: Number(values.twelfthPassingYear),
-        scoreType: values.twelfthScoreType,
-        score: Number(values.twelfthScore),
+        percentage: Number(values.twelfthPercentage),
+        mpeCutOff: Number(values.mpeCutOff),
+        scoreType: 'Percentage',
+        score: Number(values.twelfthPercentage),
       },
       undergraduate: {
         collegeName: sanitizeText(values.ugCollegeName),
@@ -194,6 +220,7 @@ function sanitizePayload(values: ApplicationFormValues) {
         codeforcesUrl: values.codeforcesUrl?.trim() || '',
       },
     },
+    extraCurricular: sanitizedExtra,
     projects: values.projects.map((p) => ({
       title: sanitizeText(p.title),
       techStack: sanitizeText(p.techStack),
@@ -243,13 +270,21 @@ function sanitizePayload(values: ApplicationFormValues) {
             base64: values.resumeFile.base64,
           }
         : null,
+      generatedPdf: generatedPdfBase64
+        ? {
+            fileName: 'Candidate-Application.pdf',
+            mimeType: 'application/pdf',
+            base64: generatedPdfBase64,
+          }
+        : null,
     },
   }
 }
 
 export async function submitApplication(
   values: ApplicationFormValues,
-  draftApplicationId?: string
+  draftApplicationId?: string,
+  logoSrc = '/trustgrid-logo.png'
 ): Promise<SubmissionResult> {
   // Honeypot anti-spam check
   if (values.websiteTrap && values.websiteTrap.trim().length > 0) {
@@ -266,7 +301,21 @@ export async function submitApplication(
     if (err instanceof Error && err.message.includes('Please wait')) throw err
   }
 
-  const sanitized = sanitizePayload(values)
+  const preAssignedId = draftApplicationId || 'TGAI-GETG3-2028-PENDING'
+  const submissionTimestamp = new Date().toISOString()
+  let generatedPdfBase64: string | undefined
+  try {
+    generatedPdfBase64 = await generateCandidateApplicationPdfBase64(
+      values,
+      preAssignedId,
+      submissionTimestamp,
+      logoSrc
+    )
+  } catch {
+    generatedPdfBase64 = undefined
+  }
+
+  const sanitized = sanitizePayload(values, generatedPdfBase64)
 
   // Live Google Apps Script submission when configured
   if (isLiveBackendConfigured() && SCRIPT_URL) {
@@ -307,9 +356,16 @@ export async function submitApplication(
       result.applicationId,
       result.timestamp,
       result.photoUrl,
-      result.resumeUrl
+      result.resumeUrl,
+      result.generatedPdfUrl
     )
     saveLocalSubmission(localRecord)
+
+    const snapshotCopy: ApplicationFormValues = {
+      ...values,
+      photoFile: null,
+      resumeFile: null,
+    }
 
     return {
       success: true,
@@ -321,6 +377,8 @@ export async function submitApplication(
       position: PROGRAM_INFO.position,
       photoUrl: result.photoUrl || '',
       resumeUrl: result.resumeUrl || '',
+      generatedPdfUrl: result.generatedPdfUrl || '',
+      applicationSnapshot: snapshotCopy,
       mode: 'live',
       message: result.message,
     }
@@ -352,7 +410,8 @@ export async function submitApplication(
     applicationId,
     timestamp,
     photoUrl,
-    resumeUrl
+    resumeUrl,
+    generatedPdfBase64 ? `data:application/pdf;base64,${generatedPdfBase64}` : ''
   )
   saveLocalSubmission(localRecord)
   if (draftApplicationId) {
@@ -366,6 +425,12 @@ export async function submitApplication(
   }
   localStorage.setItem(RATE_LIMIT_KEY, String(Date.now()))
 
+  const snapshotCopy: ApplicationFormValues = {
+    ...values,
+    photoFile: null,
+    resumeFile: null,
+  }
+
   return {
     success: true,
     applicationId,
@@ -376,6 +441,10 @@ export async function submitApplication(
     position: PROGRAM_INFO.position,
     photoUrl,
     resumeUrl,
+    generatedPdfUrl: generatedPdfBase64
+      ? `data:application/pdf;base64,${generatedPdfBase64}`
+      : '',
+    applicationSnapshot: snapshotCopy,
     mode: 'demo',
     message:
       'Submitted in local demo mode. Configure VITE_GOOGLE_SCRIPT_URL to persist to Google Sheets & Drive.',
@@ -387,7 +456,8 @@ function buildRecruiterRecord(
   applicationId: string,
   timestamp: string,
   photoUrl: string,
-  resumeUrl: string
+  resumeUrl: string,
+  generatedPdfUrl?: string
 ): RecruiterCandidateRecord {
   const allSkills = Array.from(
     new Set([
@@ -402,6 +472,13 @@ function buildRecruiterRecord(
     ])
   )
 
+  const extra = values.extraCurricular || {}
+  const extraCurricularScore = Object.values(extra).filter(
+    (val) => typeof val === 'string' && val.trim().length > 0
+  ).length
+  const hasHackathon = Boolean(extra.hackathonsParticipated?.trim())
+  const hasLeadership = Boolean(extra.leadershipPositions?.trim())
+
   return {
     applicationId,
     timestamp,
@@ -414,6 +491,9 @@ function buildRecruiterRecord(
     country: values.country.trim(),
     linkedinUrl: values.linkedinUrl.trim(),
     githubUrl: values.githubUrl.trim(),
+    tenthPercentage: Number(values.tenthPercentage || 0),
+    twelfthPercentage: Number(values.twelfthPercentage || 0),
+    mpeCutOff: Number(values.mpeCutOff || 0),
     collegeName: values.ugCollegeName.trim(),
     degree: values.ugDegree.trim(),
     branch: values.ugBranch.trim(),
@@ -421,6 +501,10 @@ function buildRecruiterRecord(
     passingYear: Number(values.ugPassingYear),
     programmingLanguages: values.programmingLanguages,
     allSkills,
+    extraCurricular: extra,
+    extraCurricularScore,
+    hasHackathon,
+    hasLeadership,
     projectsCount: values.projects.length,
     projects: values.projects,
     internshipsCount: values.internships.length,
@@ -432,6 +516,7 @@ function buildRecruiterRecord(
     availableJoiningDate: values.availableJoiningDate || '',
     photoUrl,
     resumeUrl,
+    generatedPdfUrl,
     status: 'Submitted',
   }
 }

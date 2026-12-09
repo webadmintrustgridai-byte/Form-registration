@@ -7,16 +7,28 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Award,
+  Briefcase,
+  Check,
+  Circle,
+  CircleDot,
+  ClipboardCheck,
   Clock,
+  Code2,
+  FolderGit2,
+  GraduationCap,
   Loader2,
   RotateCcw,
   Save,
   Send,
+  SlidersHorizontal,
+  User,
 } from 'lucide-react'
 import { ApplicationFormValues } from '@/types/application'
 import { PROGRAM_INFO, WIZARD_STEPS } from '@/lib/constants'
 import {
   computeCompletionPercentage,
+  extraCurricularSchema,
   fullApplicationSchema,
   formZeroSchema,
   step1Schema,
@@ -27,6 +39,7 @@ import {
   step6Schema,
 } from '@/lib/validation'
 import { cn } from '@/lib/utils'
+import { useBranding } from '@/lib/branding'
 import {
   createApplicationDraft,
   submitApplication,
@@ -46,6 +59,7 @@ import { FormZero } from '@/components/application/FormZero'
 import { UndertakingConsentPage } from '@/components/application/UndertakingConsentPage'
 import { Step2AcademicDetails } from '@/components/application/Step2AcademicDetails'
 import { Step3TechnicalSkills } from '@/components/application/Step3TechnicalSkills'
+import { Step4ExtraCurricular } from '@/components/application/Step4ExtraCurricular'
 import { Step4Projects } from '@/components/application/Step4Projects'
 import { Step5Experience } from '@/components/application/Step5Experience'
 import { Step6Assessment } from '@/components/application/Step6Assessment'
@@ -79,12 +93,15 @@ const DEFAULT_VALUES: ApplicationFormValues = {
   tenthSchoolName: '',
   tenthBoard: '',
   tenthPassingYear: 2020,
+  tenthPercentage: 0,
   tenthScoreType: 'Percentage',
   tenthScore: 0,
 
   twelfthInstitutionName: '',
   twelfthBoard: '',
   twelfthPassingYear: 2022,
+  twelfthPercentage: 0,
+  mpeCutOff: 0,
   twelfthScoreType: 'Percentage',
   twelfthScore: 0,
 
@@ -123,7 +140,33 @@ const DEFAULT_VALUES: ApplicationFormValues = {
   codechefUrl: '',
   codeforcesUrl: '',
 
-  projects: [],
+  extraCurricular: {
+    leadershipPositions: '',
+    clubsChapters: '',
+    hackathonsParticipated: '',
+    technicalEvents: '',
+    workshopsAttended: '',
+    competitionsWon: '',
+    sportsParticipation: '',
+    volunteerActivities: '',
+    nssNccParticipation: '',
+    awardsAchievements: '',
+    researchPublications: '',
+    patents: '',
+    additionalActivities: '',
+  },
+
+  projects: [
+    {
+      title: '',
+      techStack: '',
+      duration: '',
+      role: '',
+      githubUrl: '',
+      liveUrl: '',
+      description: '',
+    },
+  ],
 
   internships: [],
   workExperiences: [],
@@ -142,6 +185,7 @@ const SECTION_SCHEMAS = [
   step1Schema,
   step2Schema,
   step3Schema,
+  extraCurricularSchema,
   step4Schema,
   step5Schema,
   step6Schema,
@@ -156,9 +200,9 @@ const SECTION_FIELDS: (keyof ApplicationFormValues)[][] = [
     'portfolioUrl', 'photoFile',
   ],
   [
-    'tenthSchoolName', 'tenthBoard', 'tenthPassingYear', 'tenthScoreType',
-    'tenthScore', 'twelfthInstitutionName', 'twelfthBoard', 'twelfthPassingYear',
-    'twelfthScoreType', 'twelfthScore', 'ugCollegeName', 'ugUniversity',
+    'tenthSchoolName', 'tenthBoard', 'tenthPassingYear', 'tenthPercentage',
+    'twelfthInstitutionName', 'twelfthBoard', 'twelfthPassingYear',
+    'twelfthPercentage', 'mpeCutOff', 'ugCollegeName', 'ugUniversity',
     'ugDegree', 'ugBranch', 'ugCgpa', 'ugPassingYear', 'pgCollegeName',
     'pgUniversity', 'pgDegree', 'pgBranch', 'pgCgpa', 'pgPassingYear',
     'currentBacklogs', 'historyOfBacklogs', 'academicGap', 'resumeFile',
@@ -169,6 +213,7 @@ const SECTION_FIELDS: (keyof ApplicationFormValues)[][] = [
     'openSourceContributions', 'certifications', 'leetcodeUrl', 'hackerrankUrl',
     'codechefUrl', 'codeforcesUrl',
   ],
+  ['extraCurricular'],
   ['projects'],
   ['internships', 'workExperiences'],
   ['problemSolvingRating', 'preferredDomain', 'preferredWorkMode', 'availableJoiningDate'],
@@ -195,13 +240,12 @@ const FIELD_LABELS: Record<string, string> = {
   tenthSchoolName: '10th School Name',
   tenthBoard: '10th Board',
   tenthPassingYear: '10th Passing Year',
-  tenthScore: '10th Score',
-  tenthScoreType: '10th Score Type',
+  tenthPercentage: '10th Percentage',
   twelfthInstitutionName: '12th / Diploma Institution',
   twelfthBoard: '12th / Diploma Board',
   twelfthPassingYear: '12th / Diploma Passing Year',
-  twelfthScore: '12th / Diploma Score',
-  twelfthScoreType: '12th / Diploma Score Type',
+  twelfthPercentage: '12th Percentage',
+  mpeCutOff: 'MPE Cut-Off',
   ugCollegeName: 'UG College Name',
   ugUniversity: 'UG University',
   ugDegree: 'UG Degree',
@@ -255,7 +299,7 @@ const FIELD_LABELS: Record<string, string> = {
 function sectionForFieldPath(path: string): number {
   const field = path.split('.')[0]
   const section = SECTION_FIELDS.findIndex((fields) => fields.includes(field as keyof ApplicationFormValues))
-  return section < 0 ? 7 : section + 1
+  return section < 0 ? 8 : section + 1
 }
 
 function labelForFieldPath(path: string): string {
@@ -277,6 +321,7 @@ interface ApplicationWizardProps {
 export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
   const navigate = useNavigate()
   const { toast } = useToast()
+  const { logoSrc } = useBranding()
   const [currentStep, setCurrentStep] = useState(1)
   const [isApplicationStarted, setIsApplicationStarted] = useState(false)
   const [undertakingAccepted, setUndertakingAccepted] = useState(false)
@@ -295,8 +340,8 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
   const form = useForm<ApplicationFormValues>({
     resolver: zodResolver(fullApplicationSchema),
     defaultValues: DEFAULT_VALUES,
-    mode: 'onSubmit',
-    reValidateMode: 'onSubmit',
+    mode: 'onTouched',
+    reValidateMode: 'onChange',
   })
 
   const watchedValues = form.watch()
@@ -325,12 +370,12 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
           setDraftApplicationId(String(parsed.draftApplicationId))
           setIsApplicationStarted(true)
           if (typeof parsed.currentStep === 'number') {
-            setCurrentStep(Math.min(Math.max(parsed.currentStep, 1), 7))
+            setCurrentStep(Math.min(Math.max(parsed.currentStep, 1), 8))
           }
         } else if (typeof parsed.currentStep === 'number' && parsed.currentStep >= 2) {
           setIsApplicationStarted(true)
           setUndertakingAccepted(true)
-          setCurrentStep(parsed.currentStep === 7 ? 7 : Math.min(parsed.currentStep - 1, 7))
+          setCurrentStep(Math.min(parsed.currentStep, 8))
         }
         if (parsed.savedAt) setLastSavedAt(parsed.savedAt)
         setHasRestoredDraft(true)
@@ -529,7 +574,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
 
     setIsSubmitting(true)
     try {
-      const result = await submitApplication(values, draftApplicationId || undefined)
+      const result = await submitApplication(values, draftApplicationId || undefined, logoSrc)
       localStorage.removeItem(DRAFT_STORAGE_KEY)
       sessionStorage.setItem(LAST_SUBMISSION_KEY, JSON.stringify(result))
       onDirtyChange?.(false)
@@ -568,34 +613,57 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
     toast({ type: 'info', title: 'Form Reset', description: 'Started a fresh application.' })
   }
 
+  const SECTION_ICONS = [
+    User,
+    GraduationCap,
+    Code2,
+    Award,
+    FolderGit2,
+    Briefcase,
+    SlidersHorizontal,
+    ClipboardCheck,
+  ]
+
   const activeMeta = WIZARD_STEPS[currentStep - 1]
   const sectionStatuses = SECTION_SCHEMAS.map((schema, index) => {
-    if (schema.safeParse(watchedValues).success) return 'Completed'
+    if (schema.safeParse(watchedValues).success) return 'Complete'
     const fields = SECTION_FIELDS[index]
     const touched = fields.some(
       (field) =>
         JSON.stringify(watchedValues[field]) !== JSON.stringify(DEFAULT_VALUES[field])
     )
-    return touched ? 'Partially Completed' : 'Not Started'
+    return touched ? 'In Progress' : 'Not Started'
   })
-  const handleGoFixIssues = () => {
-    const firstIssue = submissionIssues[0]
-    if (!firstIssue) return
-    handleJumpStep(firstIssue.section)
+
+  const handleGoFixIssues = (specificIssue?: {
+    path: string
+    label: string
+    message: string
+    section: number
+  }) => {
+    const targetIssue = specificIssue || submissionIssues[0]
+    if (!targetIssue) return
+    handleJumpStep(targetIssue.section)
     window.setTimeout(() => {
       const target = Array.from(document.querySelectorAll<HTMLElement>('[name]')).find(
-        (element) => element.getAttribute('name') === firstIssue.path
+        (element) => element.getAttribute('name') === targetIssue.path
       )
       let parent: HTMLElement | null | undefined = target
       while (parent) {
         if (parent instanceof HTMLDetailsElement) parent.open = true
         parent = parent.parentElement
       }
-      const fallback = document.getElementById(`application-step-${firstIssue.section}`)
+      const fallback = document.getElementById(`application-step-${targetIssue.section}`)
       const element = target || fallback
-      element?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      if (element) {
+        element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        element.classList.add('ring-4', 'ring-blue-500/40', 'rounded-xl')
+        window.setTimeout(() => {
+          element.classList.remove('ring-4', 'ring-blue-500/40', 'rounded-xl')
+        }, 1800)
+      }
       target?.focus({ preventScroll: true })
-    }, 250)
+    }, 260)
   }
 
   return (
@@ -650,7 +718,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
                 </>
               ) : (
                 <>
-                  Continue Application
+                  Start My Application
                   <ArrowRight className="h-4 w-4" />
                 </>
               )}
@@ -719,6 +787,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
               {WIZARD_STEPS.map((step) => {
                 const isActive = step.id === currentStep
                 const status = sectionStatuses[step.id - 1]
+                const Icon = SECTION_ICONS[step.id - 1] || User
                 return (
                   <button
                     key={step.id}
@@ -729,20 +798,68 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
                     aria-controls={`application-step-${step.id}`}
                     onClick={() => handleJumpStep(step.id)}
                     className={cn(
-                      'flex min-h-[56px] items-center justify-between gap-3 rounded-xl px-3 py-2.5 text-left transition-colors',
+                      'flex min-h-[56px] items-center justify-between gap-2.5 rounded-xl px-3 py-2.5 text-left transition-all duration-200',
                       isActive
                         ? 'bg-[#3B82F6] text-white shadow-sm'
-                        : 'bg-[#E0F2FE] text-slate-700 hover:bg-white/75'
+                        : 'bg-[#E0F2FE] text-slate-800 hover:bg-[#BFDBFE]'
                     )}
                   >
-                    <span className="min-w-0">
-                      <span className="block truncate text-sm font-semibold">{step.title}</span>
-                      <span className={cn('mt-0.5 block truncate text-[11px]', isActive ? 'text-blue-50' : 'text-slate-600')}>
-                        {step.description}
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <Icon
+                        className={cn(
+                          'h-4 w-4 shrink-0',
+                          isActive ? 'text-white' : 'text-[#2563EB]'
+                        )}
+                      />
+                      <span className="min-w-0">
+                        <span className="block truncate text-sm font-semibold">{step.title}</span>
+                        <span
+                          className={cn(
+                            'mt-0.5 block truncate text-[11px]',
+                            isActive ? 'text-blue-50' : 'text-slate-600'
+                          )}
+                        >
+                          {step.description}
+                        </span>
                       </span>
                     </span>
-                    <span className="shrink-0 text-[10px] font-medium opacity-80">
-                      {status}
+                    <span
+                      title={status}
+                      className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold"
+                    >
+                      {status === 'Complete' && (
+                        <>
+                          <Check
+                            className={cn(
+                              'h-3.5 w-3.5',
+                              isActive ? 'text-white' : 'text-[#10B981]'
+                            )}
+                          />
+                          <span className="sr-only">Complete</span>
+                        </>
+                      )}
+                      {status === 'In Progress' && (
+                        <>
+                          <CircleDot
+                            className={cn(
+                              'h-3.5 w-3.5',
+                              isActive ? 'text-blue-100' : 'text-[#2563EB]'
+                            )}
+                          />
+                          <span className="sr-only">In Progress</span>
+                        </>
+                      )}
+                      {status === 'Not Started' && (
+                        <>
+                          <Circle
+                            className={cn(
+                              'h-3.5 w-3.5',
+                              isActive ? 'text-blue-200' : 'text-slate-400'
+                            )}
+                          />
+                          <span className="sr-only">Not Started</span>
+                        </>
+                      )}
                     </span>
                   </button>
                 )
@@ -814,15 +931,17 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
                 {currentStep === 1 && <Step1PersonalInfo form={form} />}
                 {currentStep === 2 && <Step2AcademicDetails form={form} />}
                 {currentStep === 3 && <Step3TechnicalSkills form={form} />}
-                {currentStep === 4 && <Step4Projects form={form} />}
-                {currentStep === 5 && <Step5Experience form={form} />}
-                {currentStep === 6 && <Step6Assessment form={form} />}
-                {currentStep === 7 && (
+                {currentStep === 4 && <Step4ExtraCurricular form={form} />}
+                {currentStep === 5 && <Step4Projects form={form} />}
+                {currentStep === 6 && <Step5Experience form={form} />}
+                {currentStep === 7 && <Step6Assessment form={form} />}
+                {currentStep === 8 && (
                   <Step7Declaration
                     form={form}
                     onEditSection={handleJumpStep}
                     submissionIssues={submissionIssues}
                     onGoFixIssues={handleGoFixIssues}
+                    onContinueEditing={() => handleJumpStep(1)}
                   />
                 )}
               </motion.div>

@@ -1,4 +1,5 @@
 import { UseFormReturn } from 'react-hook-form'
+import { Sparkles, UserCheck } from 'lucide-react'
 import { ApplicationFormValues } from '@/types/application'
 import { FieldWrapper } from '@/components/application/FieldWrapper'
 import { Input } from '@/components/ui/input'
@@ -14,28 +15,33 @@ export function FormZero({ form }: FormZeroProps) {
   } = form
 
   return (
-    <div className="mx-auto max-w-xl space-y-6">
-      <div className="space-y-2">
-        <h2 className="font-display text-2xl font-bold text-foreground">
+    <div className="mx-auto max-w-xl space-y-7">
+      <div className="space-y-3 text-center sm:text-left">
+        <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-[#2563EB]">
+          <Sparkles className="h-3.5 w-3.5" />
+          Profile Onboarding • Step 1 of 2
+        </div>
+        <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-foreground">
           Let&apos;s Get Started
         </h2>
-        <p className="text-sm text-muted-foreground">
-          Start with your contact details. Your progress will be saved as a draft application.
+        <p className="text-sm sm:text-base text-slate-600 dark:text-muted-foreground leading-relaxed">
+          Complete your profile for the TRUSTGRID.AI SDE/FDE Skill Acceleration Internship 2028.
         </p>
       </div>
 
-      <div className="space-y-5">
+      <div className="space-y-5 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-5 sm:p-6">
         <FieldWrapper
           label="Full Name"
           htmlFor="fullName"
           required
           error={errors.fullName?.message}
-          hint="3–80 characters, alphabets only"
+          hint="Use your legal name as shown on academic records"
         >
           <Input
             id="fullName"
             autoComplete="name"
             placeholder="e.g. Aarav Sharma"
+            className="h-12 text-base"
             {...register('fullName')}
           />
         </FieldWrapper>
@@ -45,13 +51,14 @@ export function FormZero({ form }: FormZeroProps) {
           htmlFor="email"
           required
           error={errors.email?.message}
-          hint="Use an email address you check regularly"
+          hint="We will send assessment updates & confirmation to this email"
         >
           <Input
             id="email"
             type="email"
             autoComplete="email"
             placeholder="name@university.edu"
+            className="h-12 text-base"
             {...register('email')}
           />
         </FieldWrapper>
@@ -61,16 +68,24 @@ export function FormZero({ form }: FormZeroProps) {
           htmlFor="mobileNumber"
           required
           error={errors.mobileNumber?.message}
-          hint="10–15 digits"
+          hint="10 to 15 digits (used as your primary contact number)"
         >
           <Input
             id="mobileNumber"
             type="tel"
             autoComplete="tel"
             placeholder="9876543210"
+            className="h-12 text-base"
             {...register('mobileNumber')}
           />
         </FieldWrapper>
+      </div>
+
+      <div className="flex items-center gap-2.5 text-xs text-slate-500">
+        <UserCheck className="h-4 w-4 text-[#10B981] shrink-0" />
+        <span>
+          Your profile draft is saved automatically—jump freely across any section anytime.
+        </span>
       </div>
     </div>
   )

@@ -28,19 +28,19 @@ export const formZeroSchema = z.object({
   fullName: z
     .string()
     .trim()
-    .min(3, 'Full Name must be at least 3 characters')
-    .max(80, 'Full Name must be 80 characters or fewer')
-    .regex(fullNameRegex, 'Full Name must contain alphabets and single spaces only'),
+    .min(3, 'Please enter your full name (at least 3 characters).')
+    .max(80, 'Full name should be 80 characters or fewer.')
+    .regex(fullNameRegex, 'Please use letters and spaces only for your full name.'),
   email: z
     .string()
     .trim()
-    .min(1, 'Email Address is required')
-    .regex(rfcEmailRegex, 'Enter a valid RFC-compliant email address'),
+    .min(1, 'Please enter your email address.')
+    .regex(rfcEmailRegex, 'Please enter a valid email address (e.g. name@domain.com).'),
   mobileNumber: z
     .string()
     .trim()
     .refine((val) => /^\d{10,15}$/.test(val.replace(/[\s+\-()]/g, '')), {
-      message: 'Mobile Number must contain 10 to 15 digits',
+      message: 'Please enter a valid 10 to 15 digit mobile number.',
     }),
 })
 
@@ -119,28 +119,28 @@ export const step1Schema = z.object({
   linkedinUrl: z
     .string()
     .trim()
-    .min(1, 'LinkedIn Profile URL is required')
+    .min(1, 'Please enter your LinkedIn profile URL.')
     .refine((val) => isValidDomainUrl(val, 'linkedin.com'), {
-      message: 'Must be a valid linkedin.com profile URL',
+      message: 'Please enter a valid LinkedIn profile URL.',
     }),
   githubUrl: z
     .string()
     .trim()
-    .min(1, 'GitHub URL is required')
+    .min(1, 'Please enter your GitHub profile URL.')
     .refine((val) => isValidDomainUrl(val, 'github.com'), {
-      message: 'Must be a valid github.com profile URL',
+      message: 'Please enter a valid GitHub profile URL.',
     }),
   portfolioUrl: z
     .string()
     .trim()
     .optional()
     .refine((val) => !val || isValidHttpsUrl(val), {
-      message: 'Portfolio URL must use HTTPS (https://...)',
+      message: 'Please enter a secure HTTPS portfolio URL (https://...).',
     }),
   photoFile: uploadedAssetSchema
     .nullable()
     .refine((val) => val !== null && val !== undefined, {
-      message: 'Candidate photo upload (JPG/PNG/WEBP, max 5MB) is required',
+      message: 'Please upload your photograph (JPG, PNG, or WEBP).',
     })
     .refine(
       (val) =>
@@ -167,10 +167,12 @@ export const step2Schema = z
     tenthSchoolName: z.string().trim().min(2, '10th School Name is required'),
     tenthBoard: z.string().trim().min(2, '10th Board is required'),
     tenthPassingYear: yearSchema('10th'),
-    tenthScoreType: z.enum(['Percentage', 'CGPA']),
-    tenthScore: z.coerce
-      .number({ invalid_type_error: 'Enter valid 10th score' })
-      .min(0, 'Score cannot be negative'),
+    tenthPercentage: z.coerce
+      .number({ invalid_type_error: 'Please enter your 10th Percentage' })
+      .min(0, '10th Percentage must be between 0 and 100')
+      .max(100, '10th Percentage must be between 0 and 100'),
+    tenthScoreType: z.enum(['Percentage', 'CGPA']).optional(),
+    tenthScore: z.coerce.number().optional(),
 
     twelfthInstitutionName: z
       .string()
@@ -178,10 +180,16 @@ export const step2Schema = z
       .min(2, '12th / Diploma Institution Name is required'),
     twelfthBoard: z.string().trim().min(2, '12th / Diploma Board is required'),
     twelfthPassingYear: yearSchema('12th / Diploma'),
-    twelfthScoreType: z.enum(['Percentage', 'CGPA']),
-    twelfthScore: z.coerce
-      .number({ invalid_type_error: 'Enter valid 12th score' })
-      .min(0, 'Score cannot be negative'),
+    twelfthPercentage: z.coerce
+      .number({ invalid_type_error: 'Please enter your 12th Percentage' })
+      .min(0, '12th Percentage must be between 0 and 100')
+      .max(100, '12th Percentage must be between 0 and 100'),
+    mpeCutOff: z.coerce
+      .number({ invalid_type_error: 'Please enter your MPE Cut-Off (0–200)' })
+      .min(0, 'MPE Cut-Off must be between 0 and 200')
+      .max(200, 'MPE Cut-Off must be between 0 and 200'),
+    twelfthScoreType: z.enum(['Percentage', 'CGPA']).optional(),
+    twelfthScore: z.coerce.number().optional(),
 
     ugCollegeName: z.string().trim().min(2, 'Undergraduate College Name is required'),
     ugUniversity: z.string().trim().min(2, 'Undergraduate University is required'),
@@ -226,36 +234,6 @@ export const step2Schema = z
         message: 'Resume must not exceed 10MB',
       }),
   })
-  .superRefine((data, ctx) => {
-    if (data.tenthScoreType === 'CGPA' && data.tenthScore > 10) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['tenthScore'],
-        message: 'CGPA must be between 0 and 10',
-      })
-    }
-    if (data.tenthScoreType === 'Percentage' && data.tenthScore > 100) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['tenthScore'],
-        message: 'Percentage must be between 0 and 100',
-      })
-    }
-    if (data.twelfthScoreType === 'CGPA' && data.twelfthScore > 10) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['twelfthScore'],
-        message: 'CGPA must be between 0 and 10',
-      })
-    }
-    if (data.twelfthScoreType === 'Percentage' && data.twelfthScore > 100) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['twelfthScore'],
-        message: 'Percentage must be between 0 and 100',
-      })
-    }
-  })
 
 const optionalCodingUrl = (label: string) =>
   z
@@ -279,7 +257,7 @@ export const step3Schema = z
   .object({
     programmingLanguages: z
       .array(z.string())
-      .min(3, 'Select at least 3 Programming Languages'),
+      .min(3, 'Please select at least 3 programming languages.'),
     frontendSkills: z.array(z.string()),
     backendSkills: z.array(z.string()),
     databaseSkills: z.array(z.string()),
@@ -310,7 +288,7 @@ export const step3Schema = z
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['programmingLanguages'],
-        message: `Select at least 5 technical skills total (currently ${totalSkills})`,
+        message: `Please add at least 5 technical skills in total (currently ${totalSkills}).`,
       })
     }
   })
@@ -325,13 +303,31 @@ export const projectItemSchema = z.object({
   description: z
     .string()
     .trim()
-    .min(100, 'Project Description must be at least 100 characters'),
+    .min(100, 'Please describe your project in at least 100 characters.'),
+})
+
+export const extraCurricularSchema = z.object({
+  extraCurricular: z.object({
+    leadershipPositions: z.string().trim().optional(),
+    clubsChapters: z.string().trim().optional(),
+    hackathonsParticipated: z.string().trim().optional(),
+    technicalEvents: z.string().trim().optional(),
+    workshopsAttended: z.string().trim().optional(),
+    competitionsWon: z.string().trim().optional(),
+    sportsParticipation: z.string().trim().optional(),
+    volunteerActivities: z.string().trim().optional(),
+    nssNccParticipation: z.string().trim().optional(),
+    awardsAchievements: z.string().trim().optional(),
+    researchPublications: z.string().trim().optional(),
+    patents: z.string().trim().optional(),
+    additionalActivities: z.string().trim().optional(),
+  }),
 })
 
 export const step4Schema = z.object({
   projects: z
     .array(projectItemSchema)
-    .min(1, 'At least 1 Project is required'),
+    .min(1, 'Please include at least 1 engineering project.'),
 })
 
 export const internshipItemSchema = z.object({
@@ -380,6 +376,7 @@ export const step7Schema = z.object({
 export const fullApplicationSchema = step1Schema
   .and(step2Schema)
   .and(step3Schema)
+  .and(extraCurricularSchema)
   .and(step4Schema)
   .and(step5Schema)
   .and(step6Schema)
@@ -409,13 +406,12 @@ export const STEP_FIELD_MAP: Record<number, (keyof ApplicationFormValues)[]> = {
     'tenthSchoolName',
     'tenthBoard',
     'tenthPassingYear',
-    'tenthScoreType',
-    'tenthScore',
+    'tenthPercentage',
     'twelfthInstitutionName',
     'twelfthBoard',
     'twelfthPassingYear',
-    'twelfthScoreType',
-    'twelfthScore',
+    'twelfthPercentage',
+    'mpeCutOff',
     'ugCollegeName',
     'ugUniversity',
     'ugDegree',
@@ -450,15 +446,16 @@ export const STEP_FIELD_MAP: Record<number, (keyof ApplicationFormValues)[]> = {
     'codechefUrl',
     'codeforcesUrl',
   ],
-  4: ['projects'],
-  5: ['internships', 'workExperiences'],
-  6: [
+  4: ['extraCurricular'],
+  5: ['projects'],
+  6: ['internships', 'workExperiences'],
+  7: [
     'problemSolvingRating',
     'preferredDomain',
     'preferredWorkMode',
     'availableJoiningDate',
   ],
-  7: ['declarationAccepted', 'digitalSignature', 'submissionDate'],
+  8: ['declarationAccepted', 'digitalSignature', 'submissionDate'],
 }
 
 export function computeCompletionPercentage(values: Partial<ApplicationFormValues>): number {
@@ -472,8 +469,8 @@ export function computeCompletionPercentage(values: Partial<ApplicationFormValue
     Boolean(values.city && values.state && values.country && values.pincode),
     Boolean(values.linkedinUrl && values.githubUrl),
     Boolean(values.photoFile),
-    Boolean(values.tenthSchoolName && values.tenthBoard && values.tenthPassingYear),
-    Boolean(values.twelfthInstitutionName && values.twelfthBoard && values.twelfthPassingYear),
+    Boolean(values.tenthSchoolName && values.tenthBoard && values.tenthPassingYear && (values.tenthPercentage ?? 0) > 0),
+    Boolean(values.twelfthInstitutionName && values.twelfthBoard && values.twelfthPassingYear && (values.twelfthPercentage ?? 0) > 0 && values.mpeCutOff !== undefined),
     Boolean(values.ugCollegeName && values.ugUniversity && values.ugDegree && values.ugBranch && values.ugCgpa),
     Boolean(values.resumeFile),
     (values.programmingLanguages?.length || 0) >= 3,

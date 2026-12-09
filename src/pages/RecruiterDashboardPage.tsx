@@ -88,6 +88,12 @@ export function RecruiterDashboardPage() {
   const [domainFilter, setDomainFilter] = useState<string>('ALL')
   const [workModeFilter, setWorkModeFilter] = useState<string>('ALL')
   const [stateFilter, setStateFilter] = useState<string>('ALL')
+  const [tenthFilter, setTenthFilter] = useState<string>('ALL')
+  const [twelfthFilter, setTwelfthFilter] = useState<string>('ALL')
+  const [mpeFilter, setMpeFilter] = useState<string>('ALL')
+  const [hackathonFilter, setHackathonFilter] = useState<string>('ALL')
+  const [leadershipFilter, setLeadershipFilter] = useState<string>('ALL')
+  const [extraScoreFilter, setExtraScoreFilter] = useState<string>('ALL')
 
   const [selectedCandidate, setSelectedCandidate] =
     useState<RecruiterCandidateRecord | null>(null)
@@ -211,10 +217,47 @@ export function RecruiterDashboardPage() {
       const matchesMode =
         workModeFilter === 'ALL' || c.preferredWorkMode === workModeFilter
       const matchesState = stateFilter === 'ALL' || c.state === stateFilter
+      const matchesTenth =
+        tenthFilter === 'ALL' || (c.tenthPercentage || 0) >= Number(tenthFilter)
+      const matchesTwelfth =
+        twelfthFilter === 'ALL' || (c.twelfthPercentage || 0) >= Number(twelfthFilter)
+      const matchesMpe =
+        mpeFilter === 'ALL' || (c.mpeCutOff || 0) >= Number(mpeFilter)
+      const matchesHackathon =
+        hackathonFilter === 'ALL' ||
+        (hackathonFilter === 'YES' ? Boolean(c.hasHackathon) : !c.hasHackathon)
+      const matchesLeadership =
+        leadershipFilter === 'ALL' ||
+        (leadershipFilter === 'YES' ? Boolean(c.hasLeadership) : !c.hasLeadership)
+      const matchesExtraScore =
+        extraScoreFilter === 'ALL' || (c.extraCurricularScore || 0) >= Number(extraScoreFilter)
 
-      return matchesSearch && matchesDomain && matchesMode && matchesState
+      return (
+        matchesSearch &&
+        matchesDomain &&
+        matchesMode &&
+        matchesState &&
+        matchesTenth &&
+        matchesTwelfth &&
+        matchesMpe &&
+        matchesHackathon &&
+        matchesLeadership &&
+        matchesExtraScore
+      )
     })
-  }, [candidates, searchQuery, domainFilter, workModeFilter, stateFilter])
+  }, [
+    candidates,
+    searchQuery,
+    domainFilter,
+    workModeFilter,
+    stateFilter,
+    tenthFilter,
+    twelfthFilter,
+    mpeFilter,
+    hackathonFilter,
+    leadershipFilter,
+    extraScoreFilter,
+  ])
 
   // Metrics & Distributions
   const metrics = useMemo(() => {
@@ -243,13 +286,62 @@ export function RecruiterDashboardPage() {
         .sort((a, b) => b.count - a.count)
         .slice(0, limit)
 
+    const domainCounts = Array.from(domainMap.entries())
+      .map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+
+    const avgSkills = candidates.length
+      ? (candidates.reduce((sum, c) => sum + c.allSkills.length, 0) / candidates.length).toFixed(1)
+      : '0'
+    const avgProjects = candidates.length
+      ? (candidates.reduce((sum, c) => sum + c.projectsCount, 0) / candidates.length).toFixed(1)
+      : '0'
+    const withResumeRate = candidates.length
+      ? Math.round((candidates.filter((c) => Boolean(c.resumeUrl)).length / candidates.length) * 100)
+      : 0
+
+    const avgTenth = candidates.length
+      ? (
+          candidates.reduce((sum, c) => sum + (Number(c.tenthPercentage) || 0), 0) /
+          candidates.length
+        ).toFixed(1)
+      : '0.0'
+    const avgTwelfth = candidates.length
+      ? (
+          candidates.reduce((sum, c) => sum + (Number(c.twelfthPercentage) || 0), 0) /
+          candidates.length
+        ).toFixed(1)
+      : '0.0'
+    const avgMpe = candidates.length
+      ? (
+          candidates.reduce((sum, c) => sum + (Number(c.mpeCutOff) || 0), 0) /
+          candidates.length
+        ).toFixed(1)
+      : '0.0'
+    const hackathonParticipants = candidates.filter((c) => Boolean(c.hasHackathon)).length
+    const leadershipCount = candidates.filter((c) => Boolean(c.hasLeadership)).length
+    const leadershipDist = [
+      { name: 'With Leadership', count: leadershipCount },
+      { name: 'No Leadership Listed', count: Math.max(0, candidates.length - leadershipCount) },
+    ]
+
     return {
       total: candidates.length,
       today: applicationsToday,
       topColleges: toSorted(collegeMap, 5),
-      domainDist: toSorted(domainMap, 8),
+      domainDist: domainCounts.slice(0, 8),
       stateDist: toSorted(stateMap, 6),
       skillDist: toSorted(skillMap, 8),
+      avgTenth,
+      avgTwelfth,
+      avgMpe,
+      hackathonParticipants,
+      leadershipDist,
+      completion: {
+        avgSkills,
+        avgProjects,
+        withResumeRate,
+      },
     }
   }, [candidates])
 
@@ -262,18 +354,25 @@ export function RecruiterDashboardPage() {
       Mobile: c.mobileNumber,
       City: c.city,
       State: c.state,
+      '10th %': c.tenthPercentage || 0,
+      '12th %': c.twelfthPercentage || 0,
+      'MPE Cut-Off': c.mpeCutOff || 0,
       College: c.collegeName,
       Degree: `${c.degree} (${c.branch})`,
       CGPA: c.cgpa,
       'Passing Year': c.passingYear,
       'Programming Languages': c.programmingLanguages.join(', '),
       'All Skills': c.allSkills.join(', '),
+      'Hackathon Participant': c.hasHackathon ? 'Yes' : 'No',
+      'Leadership Experience': c.hasLeadership ? 'Yes' : 'No',
+      'Extra Curricular Score': c.extraCurricularScore || 0,
       'Preferred Domain': c.preferredDomain,
       'Work Mode': c.preferredWorkMode,
       'Problem Solving': c.problemSolvingRating,
       Status: c.status,
       'Photo URL': c.photoUrl,
       'Resume URL': c.resumeUrl,
+      'Generated PDF URL': c.generatedPdfUrl || '',
     }))
 
   const handleExportCsv = () => {
@@ -459,13 +558,24 @@ export function RecruiterDashboardPage() {
 
           {/* KPI Metric Cards */}
           {loading ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {Array.from({ length: 3 }).map((_, i) => (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
                 <Skeleton key={i} className="h-32 rounded-2xl" />
               ))}
             </div>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="glass-card rounded-2xl p-5 space-y-2">
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span className="text-xs font-semibold uppercase tracking-wide">
+                    Applications
+                  </span>
+                  <FileText className="h-4 w-4 text-[#2563EB]" />
+                </div>
+                <p className="font-display text-3xl font-extrabold">{metrics.total}</p>
+                <p className="text-xs text-muted-foreground">Total submissions received</p>
+              </div>
+
               <div className="glass-card rounded-2xl p-5 space-y-2">
                 <div className="flex items-center justify-between text-muted-foreground">
                   <span className="text-xs font-semibold uppercase tracking-wide">
@@ -474,7 +584,7 @@ export function RecruiterDashboardPage() {
                   <CalendarCheck className="h-4 w-4 text-[#10B981]" />
                 </div>
                 <p className="font-display text-3xl font-extrabold">{metrics.today}</p>
-                <p className="text-xs text-emerald-500">Active rolling intake</p>
+                <p className="text-xs text-emerald-600">Active rolling intake</p>
               </div>
 
               <div className="glass-card rounded-2xl p-5 space-y-2">
@@ -495,15 +605,62 @@ export function RecruiterDashboardPage() {
               <div className="glass-card rounded-2xl p-5 space-y-2">
                 <div className="flex items-center justify-between text-muted-foreground">
                   <span className="text-xs font-semibold uppercase tracking-wide">
-                    Leading Domain
+                    Completion Analytics
                   </span>
                   <Sparkles className="h-4 w-4 text-[#3B82F6]" />
                 </div>
-                <p className="font-display text-lg font-bold truncate">
-                  {metrics.domainDist[0]?.name || '—'}
+                <p className="font-display text-2xl font-extrabold">
+                  {metrics.completion.withResumeRate}%
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {metrics.domainDist[0]?.count || 0} applicant preference(s)
+                  Avg {metrics.completion.avgSkills} skills • {metrics.completion.avgProjects} project(s)
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Academic & Extra Curricular Analytics Row */}
+          {!loading && (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="glass-card rounded-2xl p-5 space-y-1.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Average 10th %
+                </span>
+                <p className="font-display text-2xl font-extrabold text-[#2563EB]">
+                  {metrics.avgTenth}%
+                </p>
+                <p className="text-xs text-muted-foreground">Secondary school cohort avg</p>
+              </div>
+
+              <div className="glass-card rounded-2xl p-5 space-y-1.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Average 12th %
+                </span>
+                <p className="font-display text-2xl font-extrabold text-[#06B6D4]">
+                  {metrics.avgTwelfth}%
+                </p>
+                <p className="text-xs text-muted-foreground">Higher secondary cohort avg</p>
+              </div>
+
+              <div className="glass-card rounded-2xl p-5 space-y-1.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Average MPE Cut-Off
+                </span>
+                <p className="font-display text-2xl font-extrabold text-[#10B981]">
+                  {metrics.avgMpe} <span className="text-sm font-semibold text-muted-foreground">/ 200</span>
+                </p>
+                <p className="text-xs text-muted-foreground">Math + Physics + Entrance</p>
+              </div>
+
+              <div className="glass-card rounded-2xl p-5 space-y-1.5">
+                <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Hackathon Participants
+                </span>
+                <p className="font-display text-2xl font-extrabold text-foreground">
+                  {metrics.hackathonParticipants}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Out of {metrics.total} application(s)
                 </p>
               </div>
             </div>
@@ -512,9 +669,9 @@ export function RecruiterDashboardPage() {
           {/* Charts Grid */}
           {!loading && (
             <div className="grid gap-6 lg:grid-cols-2">
-              {/* Domain Distribution */}
+              {/* Domain Breakdown */}
               <div className="glass-card rounded-2xl p-5 space-y-4">
-                <h3 className="font-display text-base font-bold">Domain Distribution</h3>
+                <h3 className="font-display text-base font-bold">Domain Breakdown</h3>
                 <div className="h-64">
                   <ResponsiveContainer width="100%" height="100%">
                     <PieChart>
@@ -555,9 +712,9 @@ export function RecruiterDashboardPage() {
                 </div>
               </div>
 
-              {/* Skill Distribution */}
+              {/* Top Skills */}
               <div className="glass-card rounded-2xl p-5 space-y-4">
-                <h3 className="font-display text-base font-bold">Top Technical Skills</h3>
+                <h3 className="font-display text-base font-bold">Top Skills</h3>
                 <div className="h-72">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={metrics.skillDist} layout="vertical" margin={{ left: 20 }}>
@@ -576,9 +733,9 @@ export function RecruiterDashboardPage() {
                 </div>
               </div>
 
-              {/* State Distribution */}
+              {/* Applications by State */}
               <div className="glass-card rounded-2xl p-5 space-y-4">
-                <h3 className="font-display text-base font-bold">State Distribution</h3>
+                <h3 className="font-display text-base font-bold">Applications by State</h3>
                 <div className="h-64">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={metrics.stateDist}>
@@ -610,6 +767,22 @@ export function RecruiterDashboardPage() {
                       <Badge variant="emerald">{col.count} candidate(s)</Badge>
                     </div>
                   ))}
+                </div>
+              </div>
+
+              {/* Leadership Distribution */}
+              <div className="glass-card rounded-2xl p-5 space-y-4 lg:col-span-2">
+                <h3 className="font-display text-base font-bold">Leadership Distribution</h3>
+                <div className="h-56">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={metrics.leadershipDist}>
+                      <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
+                      <XAxis dataKey="name" tick={{ fontSize: 12 }} />
+                      <YAxis allowDecimals={false} />
+                      <Tooltip />
+                      <Bar dataKey="count" fill="#10B981" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
                 </div>
               </div>
             </div>
@@ -674,6 +847,80 @@ export function RecruiterDashboardPage() {
               </div>
             </div>
 
+            {/* Academic & Extra Curricular Filters */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              <Select value={tenthFilter} onValueChange={setTenthFilter}>
+                <SelectTrigger>
+                  <SelectValue placeholder="10th %" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All 10th %</SelectItem>
+                  <SelectItem value="60">10th ≥ 60%</SelectItem>
+                  <SelectItem value="75">10th ≥ 75%</SelectItem>
+                  <SelectItem value="85">10th ≥ 85%</SelectItem>
+                  <SelectItem value="90">10th ≥ 90%</SelectItem>
+                </SelectContent>
+              </Select>
+
+              <Select value={twelfthFilter} onValueChange={setTwelfthFilter}>
+                <SelectTrigger>
+                  <SelectValue placeholder="12th %" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All 12th %</SelectItem>
+                  <SelectItem value="60">12th ≥ 60%</SelectItem>
+                  <SelectItem value="75">12th ≥ 75%</SelectItem>
+                  <SelectItem value="85">12th ≥ 85%</SelectItem>
+                  <SelectItem value="90">12th ≥ 90%</SelectItem>
+                </SelectContent>
+              </Select>
+
+              <Select value={mpeFilter} onValueChange={setMpeFilter}>
+                <SelectTrigger>
+                  <SelectValue placeholder="MPE Cut-Off" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">All MPE Cut-Off</SelectItem>
+                  <SelectItem value="120">MPE ≥ 120</SelectItem>
+                  <SelectItem value="150">MPE ≥ 150</SelectItem>
+                  <SelectItem value="175">MPE ≥ 175</SelectItem>
+                  <SelectItem value="190">MPE ≥ 190</SelectItem>
+                </SelectContent>
+              </Select>
+
+              <Select value={hackathonFilter} onValueChange={setHackathonFilter}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Hackathon" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">Hackathons: All</SelectItem>
+                  <SelectItem value="YES">Hackathon Participant</SelectItem>
+                </SelectContent>
+              </Select>
+
+              <Select value={leadershipFilter} onValueChange={setLeadershipFilter}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Leadership" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">Leadership: All</SelectItem>
+                  <SelectItem value="YES">Has Leadership</SelectItem>
+                </SelectContent>
+              </Select>
+
+              <Select value={extraScoreFilter} onValueChange={setExtraScoreFilter}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Extra Curricular" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="ALL">Extra Score: All</SelectItem>
+                  <SelectItem value="2">Score ≥ 2</SelectItem>
+                  <SelectItem value="4">Score ≥ 4</SelectItem>
+                  <SelectItem value="6">Score ≥ 6</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+
             {/* Candidate Table */}
             <div className="overflow-x-auto rounded-xl border border-border/70">
               <table className="w-full text-left text-sm">
@@ -735,7 +982,7 @@ export function RecruiterDashboardPage() {
                         <td className="px-4 py-3.5">
                           <p className="font-medium text-foreground">{c.collegeName}</p>
                           <p className="text-xs text-muted-foreground">
-                            {c.degree} • CGPA {c.cgpa} • {c.state}
+                            {c.degree} • CGPA {c.cgpa} • 10th {c.tenthPercentage || 0}% • 12th {c.twelfthPercentage || 0}% • MPE {c.mpeCutOff || 0}
                           </p>
                         </td>
                         <td className="px-4 py-3.5">
@@ -852,6 +1099,18 @@ export function RecruiterDashboardPage() {
                       {selectedCandidate.city}, {selectedCandidate.state}
                     </span>
                   </div>
+                  <div>
+                    <span className="text-xs text-muted-foreground block">10th Percentage</span>
+                    <span className="font-semibold">{selectedCandidate.tenthPercentage || 0}%</span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-muted-foreground block">12th Percentage</span>
+                    <span className="font-semibold">{selectedCandidate.twelfthPercentage || 0}%</span>
+                  </div>
+                  <div>
+                    <span className="text-xs text-muted-foreground block">MPE Cut-Off</span>
+                    <span className="font-semibold">{selectedCandidate.mpeCutOff || 0} / 200</span>
+                  </div>
                 </div>
 
                 <div>
@@ -905,6 +1164,16 @@ export function RecruiterDashboardPage() {
                   >
                     GitHub <ExternalLink className="h-3 w-3" />
                   </a>
+                  {selectedCandidate.generatedPdfUrl && (
+                    <a
+                      href={selectedCandidate.generatedPdfUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-[#10B981] hover:underline ml-3"
+                    >
+                      Candidate PDF <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
                   {selectedCandidate.resumeUrl && (
                     <Button
                       size="sm"

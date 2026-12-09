@@ -28,6 +28,22 @@ export interface WorkExperienceEntry {
   duration: string
 }
 
+export interface ExtraCurricularDetails {
+  leadershipPositions?: string
+  clubsChapters?: string
+  hackathonsParticipated?: string
+  technicalEvents?: string
+  workshopsAttended?: string
+  competitionsWon?: string
+  sportsParticipation?: string
+  volunteerActivities?: string
+  nssNccParticipation?: string
+  awardsAchievements?: string
+  researchPublications?: string
+  patents?: string
+  additionalActivities?: string
+}
+
 export interface ApplicationFormValues {
   // Honeypot anti-spam field (must remain empty)
   websiteTrap?: string
@@ -55,14 +71,17 @@ export interface ApplicationFormValues {
   tenthSchoolName: string
   tenthBoard: string
   tenthPassingYear: number
-  tenthScoreType: 'Percentage' | 'CGPA'
-  tenthScore: number
+  tenthPercentage: number
+  tenthScoreType?: 'Percentage' | 'CGPA'
+  tenthScore?: number
 
   twelfthInstitutionName: string
   twelfthBoard: string
   twelfthPassingYear: number
-  twelfthScoreType: 'Percentage' | 'CGPA'
-  twelfthScore: number
+  twelfthPercentage: number
+  mpeCutOff: number
+  twelfthScoreType?: 'Percentage' | 'CGPA'
+  twelfthScore?: number
 
   ugCollegeName: string
   ugUniversity: string
@@ -100,14 +119,17 @@ export interface ApplicationFormValues {
   codechefUrl?: string
   codeforcesUrl?: string
 
-  // Step 4: Projects
+  // Step 4: Extra Curricular Activities
+  extraCurricular: ExtraCurricularDetails
+
+  // Step 5: Projects
   projects: ProjectEntry[]
 
-  // Step 5: Internship & Experience
+  // Step 6: Internship & Experience
   internships: InternshipEntry[]
   workExperiences: WorkExperienceEntry[]
 
-  // Step 6 (Optional/Removed from wizard)
+  // Step 7: Assessment
   problemSolvingRating?: 'Beginner' | 'Intermediate' | 'Advanced' | 'Expert'
   preferredDomain?:
     | 'Frontend Engineering'
@@ -121,7 +143,7 @@ export interface ApplicationFormValues {
   preferredWorkMode?: 'Remote' | 'Hybrid' | 'Onsite'
   availableJoiningDate?: string
 
-  // Undertaking & Step 7: Declaration
+  // Undertaking & Step 8: Declaration
   undertakingAccepted?: boolean
   declarationAccepted: boolean
   digitalSignature: string
@@ -138,6 +160,8 @@ export interface SubmissionResult {
   position: string
   photoUrl: string
   resumeUrl: string
+  generatedPdfUrl?: string
+  applicationSnapshot?: ApplicationFormValues
   mode: 'live' | 'demo'
   message?: string
 }
@@ -154,6 +178,9 @@ export interface RecruiterCandidateRecord {
   country: string
   linkedinUrl: string
   githubUrl: string
+  tenthPercentage: number
+  twelfthPercentage: number
+  mpeCutOff: number
   collegeName: string
   degree: string
   branch: string
@@ -161,6 +188,10 @@ export interface RecruiterCandidateRecord {
   passingYear: number
   programmingLanguages: string[]
   allSkills: string[]
+  extraCurricular: ExtraCurricularDetails
+  extraCurricularScore: number
+  hasHackathon: boolean
+  hasLeadership: boolean
   projectsCount: number
   projects: ProjectEntry[]
   internshipsCount: number
@@ -172,5 +203,6 @@ export interface RecruiterCandidateRecord {
   availableJoiningDate: string
   photoUrl: string
   resumeUrl: string
+  generatedPdfUrl?: string
   status: 'Submitted' | 'Shortlisted' | 'Technical Screen' | 'Interview' | 'Offered'
 }
