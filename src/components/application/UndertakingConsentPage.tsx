@@ -366,7 +366,7 @@ export function UndertakingConsentPage({
           onClick={onAccept}
           className="gap-2"
         >
-          Accept &amp; Proceed to Application
+          Accept to Participate in Evaluation Process for Internship
           <ArrowRight className="h-4 w-4" />
         </Button>
       </div>
