@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Area,
   AreaChart,
@@ -17,10 +17,15 @@ import {
 import * as XLSX from 'xlsx'
 import { jsPDF } from 'jspdf'
 import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
   Building2,
   CalendarCheck,
   CalendarDays,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
   Eye,
@@ -31,11 +36,15 @@ import {
   Image as ImageIcon,
   Lock,
   LogOut,
+  Mail,
+  MessageSquare,
   RefreshCw,
   Search,
   ShieldAlert,
   Sparkles,
+  Star,
   Users,
+  X,
 } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { BrandLogo } from '@/components/common/BrandLogo'
@@ -98,6 +107,58 @@ const SCORE_BUCKETS = [
   { name: '70–84', min: 70, max: 84 },
   { name: '85–100', min: 85, max: 100 },
 ]
+const ADMIN_REVIEW_STORAGE_KEY = 'trustgrid_admin_review_notes_v1'
+const ADMIN_STATUSES = [
+  'Submitted',
+  'Review Pending',
+  'On Hold',
+  'Shortlisted',
+  'Rejected',
+  'Interview Scheduled',
+  'Selected',
+  'Offer Released',
+] as const
+const TABLE_COLUMNS = [
+  ['applicationId', 'Application ID'],
+  ['name', 'Name'],
+  ['email', 'Email'],
+  ['mobile', 'Mobile'],
+  ['college', 'College'],
+  ['degree', 'Degree'],
+  ['branch', 'Branch'],
+  ['cgpa', 'CGPA'],
+  ['tenth', '10th %'],
+  ['twelfth', '12th %'],
+  ['mpe', 'MPE Cut-Off'],
+  ['status', 'Status'],
+  ['date', 'Submission Date'],
+  ['score', 'Talent Score'],
+] as const
+
+type TableColumnKey = (typeof TABLE_COLUMNS)[number][0]
+type CandidateAdminEvent = {
+  type: 'note' | 'rating' | 'status'
+  value: string
+  timestamp: string
+}
+type CandidateAdminRecord = {
+  status?: string
+  rating?: number
+  notes: string[]
+  history: CandidateAdminEvent[]
+}
+function loadCandidateAdminRecords(): Record<string, CandidateAdminRecord> {
+  try {
+    const raw = localStorage.getItem(ADMIN_REVIEW_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed: unknown = JSON.parse(raw)
+    return parsed && typeof parsed === 'object'
+      ? (parsed as Record<string, CandidateAdminRecord>)
+      : {}
+  } catch {
+    return {}
+  }
+}
 
 export function RecruiterDashboardPage() {
   const { toast } = useToast()
@@ -118,7 +179,9 @@ export function RecruiterDashboardPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [source, setSource] = useState<'live' | 'demo'>('demo')
   const [candidates, setCandidates] = useState<RecruiterCandidateRecord[]>([])
-  const [activeView, setActiveView] = useState<'overview' | 'analytics' | 'candidates'>('overview')
+  const [activeView, setActiveView] = useState<
+    'overview' | 'candidates' | 'analytics' | 'actions'
+  >('overview')
 
   const [searchQuery, setSearchQuery] = useState('')
   const [domainFilter, setDomainFilter] = useState<string>('ALL')
@@ -139,17 +202,118 @@ export function RecruiterDashboardPage() {
   const [researchFilter, setResearchFilter] = useState<string>('ALL')
   const [patentFilter, setPatentFilter] = useState<string>('ALL')
   const [extraScoreFilter, setExtraScoreFilter] = useState<string>('ALL')
+  const [collegeFilter, setCollegeFilter] = useState('ALL')
+  const [degreeFilter, setDegreeFilter] = useState('ALL')
+  const [branchFilter, setBranchFilter] = useState('ALL')
+  const [graduationYearFilter, setGraduationYearFilter] = useState('ALL')
+  const [genderFilter, setGenderFilter] = useState('ALL')
+  const [dateFromFilter, setDateFromFilter] = useState('')
+  const [dateToFilter, setDateToFilter] = useState('')
+  const [filtersExpanded, setFiltersExpanded] = useState(false)
+  const [selectedCandidateIds, setSelectedCandidateIds] = useState<string[]>([])
+  const [candidateDrilldown, setCandidateDrilldown] = useState<{ label: string; ids: string[] } | null>(null)
+  const [columnVisibility, setColumnVisibility] = useState<Record<TableColumnKey, boolean>>(
+    () => Object.fromEntries(TABLE_COLUMNS.map(([key]) => [key, true])) as Record<TableColumnKey, boolean>
+  )
+  const [sortKey, setSortKey] = useState<TableColumnKey>('date')
+  const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc')
+  const [currentPage, setCurrentPage] = useState(1)
+  const [adminCandidateRecords, setAdminCandidateRecords] =
+    useState<Record<string, CandidateAdminRecord>>(loadCandidateAdminRecords)
+  const [candidateNoteDraft, setCandidateNoteDraft] = useState('')
 
   const [selectedCandidate, setSelectedCandidate] =
     useState<RecruiterCandidateRecord | null>(null)
   const [candidateProfileTab, setCandidateProfileTab] = useState<
-    'overview' | 'education' | 'skills' | 'projects' | 'experience' | 'activities' | 'documents'
+    'overview' | 'education' | 'skills' | 'projects' | 'experience' | 'activities' | 'documents' | 'review' | 'history'
   >('overview')
   const [previewResumeUrl, setPreviewResumeUrl] = useState<string | null>(null)
   const [previewPhoto, setPreviewPhoto] = useState<{
     name: string
     url: string
   } | null>(null)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ADMIN_REVIEW_STORAGE_KEY, JSON.stringify(adminCandidateRecords))
+    } catch {
+      toast({
+        type: 'error',
+        title: 'Local review data was not saved',
+        description: 'Check browser storage availability and try again.',
+      })
+    }
+  }, [adminCandidateRecords, toast])
+
+  const recordCandidateEvent = (
+    candidate: RecruiterCandidateRecord,
+    type: CandidateAdminEvent['type'],
+    value: string
+  ) => {
+    const timestamp = new Date().toISOString()
+    setAdminCandidateRecords((current) => {
+      const existing = current[candidate.applicationId] || { notes: [], history: [] }
+      const next = {
+        ...existing,
+        status: type === 'status' ? value : existing.status,
+        rating: type === 'rating' ? Number(value) : existing.rating,
+        notes: type === 'note' ? [...existing.notes, value] : existing.notes,
+        history: [...existing.history, { type, value, timestamp }],
+      }
+      return { ...current, [candidate.applicationId]: next }
+    })
+  }
+
+  const updateCandidateStatus = (candidate: RecruiterCandidateRecord, status: string) => {
+    recordCandidateEvent(candidate, 'status', status)
+    toast({
+      type: 'success',
+      title: 'Local review status updated',
+      description: 'This change is saved in this browser only; server data was not changed.',
+    })
+  }
+
+  const addCandidateNote = () => {
+    if (!selectedCandidate || !candidateNoteDraft.trim()) return
+    recordCandidateEvent(selectedCandidate, 'note', candidateNoteDraft.trim())
+    setCandidateNoteDraft('')
+    toast({
+      type: 'success',
+      title: 'Recruiter note saved',
+      description: 'The note is stored locally in this browser.',
+    })
+  }
+
+  const rateCandidate = (rating: number) => {
+    if (!selectedCandidate) return
+    recordCandidateEvent(selectedCandidate, 'rating', String(rating))
+  }
+
+  const selectedCandidates = candidates.filter((candidate) =>
+    selectedCandidateIds.includes(candidate.applicationId)
+  )
+
+  const updateSelectedCandidates = (status: string) => {
+    if (selectedCandidates.length === 0) return
+    const timestamp = new Date().toISOString()
+    setAdminCandidateRecords((current) => {
+      const next = { ...current }
+      selectedCandidates.forEach((candidate) => {
+        const existing = next[candidate.applicationId] || { notes: [], history: [] }
+        next[candidate.applicationId] = {
+          ...existing,
+          status,
+          history: [...existing.history, { type: 'status', value: status, timestamp }],
+        }
+      })
+      return next
+    })
+    toast({
+      type: 'success',
+      title: 'Local review statuses updated',
+      description: `${selectedCandidates.length} candidate(s) updated in this browser only.`,
+    })
+  }
 
   useEffect(() => {
     if (!isAuthenticated) return
@@ -249,13 +413,62 @@ export function RecruiterDashboardPage() {
     [candidates]
   )
   const uniqueStatuses = useMemo(
-    () => Array.from(new Set(candidates.map((candidate) => candidate.status))).sort(),
-    [candidates]
+    () => Array.from(new Set([
+      ...candidates.map((candidate) => candidate.status),
+      ...ADMIN_STATUSES,
+      ...Object.values(adminCandidateRecords).map((record) => record.status).filter((value): value is string => Boolean(value)),
+    ])).sort(),
+    [candidates, adminCandidateRecords]
+  )
+  const getCandidateStatus = useCallback(
+    (candidate: RecruiterCandidateRecord) =>
+      adminCandidateRecords[candidate.applicationId]?.status || candidate.status,
+    [adminCandidateRecords]
+  )
+  const availableColleges = useMemo(
+    () => Array.from(new Set(candidates
+      .filter((candidate) => stateFilter === 'ALL' || candidate.state === stateFilter)
+      .map((candidate) => candidate.collegeName)
+      .filter(Boolean))).sort(),
+    [candidates, stateFilter]
+  )
+  const availableDegrees = useMemo(
+    () => Array.from(new Set(candidates
+      .filter((candidate) =>
+        (stateFilter === 'ALL' || candidate.state === stateFilter) &&
+        (collegeFilter === 'ALL' || candidate.collegeName === collegeFilter)
+      )
+      .map((candidate) => candidate.degree)
+      .filter(Boolean))).sort(),
+    [candidates, stateFilter, collegeFilter]
+  )
+  const availableBranches = useMemo(
+    () => Array.from(new Set(candidates
+      .filter((candidate) =>
+        (stateFilter === 'ALL' || candidate.state === stateFilter) &&
+        (collegeFilter === 'ALL' || candidate.collegeName === collegeFilter) &&
+        (degreeFilter === 'ALL' || candidate.degree === degreeFilter)
+      )
+      .map((candidate) => candidate.branch)
+      .filter(Boolean))).sort(),
+    [candidates, stateFilter, collegeFilter, degreeFilter]
+  )
+  const availableGraduationYears = useMemo(
+    () => Array.from(new Set(candidates
+      .filter((candidate) =>
+        (stateFilter === 'ALL' || candidate.state === stateFilter) &&
+        (collegeFilter === 'ALL' || candidate.collegeName === collegeFilter) &&
+        (degreeFilter === 'ALL' || candidate.degree === degreeFilter) &&
+        (branchFilter === 'ALL' || candidate.branch === branchFilter)
+      )
+      .map((candidate) => String(candidate.passingYear))
+      .filter((year) => year !== '0'))).sort(),
+    [candidates, stateFilter, collegeFilter, degreeFilter, branchFilter]
   )
 
   const filteredCandidates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase()
-    return candidates.filter((c) => {
+    const filtered = candidates.filter((c) => {
       const matchesSearch =
         !q ||
         [
@@ -297,7 +510,19 @@ export function RecruiterDashboardPage() {
       const matchesExperience =
         experienceFilter === 'ALL' ||
         (experienceFilter === 'EXPERIENCED' ? hasExperience : !hasExperience)
-      const matchesStatus = statusFilter === 'ALL' || c.status === statusFilter
+      const matchesStatus = statusFilter === 'ALL' || getCandidateStatus(c) === statusFilter
+      const matchesCollege = collegeFilter === 'ALL' || c.collegeName === collegeFilter
+      const matchesDegree = degreeFilter === 'ALL' || c.degree === degreeFilter
+      const matchesBranch = branchFilter === 'ALL' || c.branch === branchFilter
+      const matchesYear =
+        graduationYearFilter === 'ALL' || String(c.passingYear) === graduationYearFilter
+      const matchesGender = genderFilter === 'ALL' || c.gender === genderFilter
+      const submittedDate = new Date(c.timestamp)
+      const dateKey = Number.isNaN(submittedDate.getTime())
+        ? ''
+        : submittedDate.toLocaleDateString('sv-SE')
+      const matchesDateFrom = !dateFromFilter || (dateKey && dateKey >= dateFromFilter)
+      const matchesDateTo = !dateToFilter || (dateKey && dateKey <= dateToFilter)
       const matchesScore =
         minimumScoreFilter === 'ALL' ||
         scoreCandidate(c).overall >= Number(minimumScoreFilter)
@@ -330,6 +555,13 @@ export function RecruiterDashboardPage() {
         matchesProjects &&
         matchesExperience &&
         matchesStatus &&
+        matchesCollege &&
+        matchesDegree &&
+        matchesBranch &&
+        matchesYear &&
+        matchesGender &&
+        matchesDateFrom &&
+        matchesDateTo &&
         matchesScore &&
         matchesShortlist &&
         matchesResearch &&
@@ -338,9 +570,32 @@ export function RecruiterDashboardPage() {
         matchesLeadership &&
         matchesExtraScore
       )
-    }).sort((a, b) => {
-      const scoreDifference = scoreCandidate(b).overall - scoreCandidate(a).overall
-      return scoreDifference || Date.parse(b.timestamp) - Date.parse(a.timestamp)
+    })
+    const sortValue = (candidate: RecruiterCandidateRecord): string | number => {
+      switch (sortKey) {
+        case 'applicationId': return candidate.applicationId
+        case 'name': return candidate.fullName
+        case 'email': return candidate.email
+        case 'mobile': return candidate.mobileNumber
+        case 'college': return candidate.collegeName
+        case 'degree': return candidate.degree
+        case 'branch': return candidate.branch
+        case 'cgpa': return candidate.cgpa
+        case 'tenth': return candidate.tenthPercentage
+        case 'twelfth': return candidate.twelfthPercentage
+        case 'mpe': return candidate.mpeCutOff
+        case 'status': return getCandidateStatus(candidate)
+        case 'date': return Date.parse(candidate.timestamp) || 0
+        case 'score': return scoreCandidate(candidate).overall
+      }
+    }
+    return filtered.sort((a, b) => {
+      const left = sortValue(a)
+      const right = sortValue(b)
+      const comparison = typeof left === 'number' && typeof right === 'number'
+        ? left - right
+        : String(left).localeCompare(String(right))
+      return comparison * (sortDirection === 'asc' ? 1 : -1)
     })
   }, [
     candidates,
@@ -363,7 +618,58 @@ export function RecruiterDashboardPage() {
     researchFilter,
     patentFilter,
     extraScoreFilter,
+    collegeFilter,
+    degreeFilter,
+    branchFilter,
+    graduationYearFilter,
+    genderFilter,
+    dateFromFilter,
+    dateToFilter,
+    getCandidateStatus,
+    sortKey,
+    sortDirection,
   ])
+
+  useEffect(() => {
+    setCurrentPage(1)
+  }, [filteredCandidates, candidateDrilldown])
+  const pageSize = 10
+  const candidateResults = candidateDrilldown
+    ? filteredCandidates.filter((candidate) => candidateDrilldown.ids.includes(candidate.applicationId))
+    : filteredCandidates
+  const pageCount = Math.max(1, Math.ceil(candidateResults.length / pageSize))
+  const pageCandidates = candidateResults.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const activeFilterPills: { id: string; label: string; clear: () => void }[] = []
+  const addActiveFilter = (id: string, label: string, clear: () => void) =>
+    activeFilterPills.push({ id, label, clear })
+  if (candidateDrilldown) {
+    addActiveFilter('drilldown', `Chart drilldown: ${candidateDrilldown.label}`, () => setCandidateDrilldown(null))
+  }
+  if (searchQuery.trim()) addActiveFilter('search', `Search: ${searchQuery.trim()}`, () => setSearchQuery(''))
+  if (domainFilter !== 'ALL') addActiveFilter('domain', `Domain: ${domainFilter}`, () => setDomainFilter('ALL'))
+  if (workModeFilter !== 'ALL') addActiveFilter('mode', `Mode: ${workModeFilter}`, () => setWorkModeFilter('ALL'))
+  if (stateFilter !== 'ALL') addActiveFilter('state', `State: ${stateFilter}`, () => setStateFilter('ALL'))
+  if (collegeFilter !== 'ALL') addActiveFilter('college', `College: ${collegeFilter}`, () => setCollegeFilter('ALL'))
+  if (degreeFilter !== 'ALL') addActiveFilter('degree', `Degree: ${degreeFilter}`, () => setDegreeFilter('ALL'))
+  if (branchFilter !== 'ALL') addActiveFilter('branch', `Branch: ${branchFilter}`, () => setBranchFilter('ALL'))
+  if (graduationYearFilter !== 'ALL') addActiveFilter('year', `Year: ${graduationYearFilter}`, () => setGraduationYearFilter('ALL'))
+  if (genderFilter !== 'ALL') addActiveFilter('gender', `Gender: ${genderFilter}`, () => setGenderFilter('ALL'))
+  if (statusFilter !== 'ALL') addActiveFilter('status', `Status: ${statusFilter}`, () => setStatusFilter('ALL'))
+  if (cgpaFilter !== 'ALL') addActiveFilter('cgpa', `CGPA: ${cgpaFilter}`, () => setCgpaFilter('ALL'))
+  if (tenthFilter !== 'ALL') addActiveFilter('tenth', `10th ≥ ${tenthFilter}%`, () => setTenthFilter('ALL'))
+  if (twelfthFilter !== 'ALL') addActiveFilter('twelfth', `12th ≥ ${twelfthFilter}%`, () => setTwelfthFilter('ALL'))
+  if (mpeFilter !== 'ALL') addActiveFilter('mpe', `MPE ≥ ${mpeFilter}`, () => setMpeFilter('ALL'))
+  if (minimumScoreFilter !== 'ALL') addActiveFilter('score', `Score ≥ ${minimumScoreFilter}`, () => setMinimumScoreFilter('ALL'))
+  if (projectFilter !== 'ALL') addActiveFilter('projects', `Projects: ${projectFilter}+`, () => setProjectFilter('ALL'))
+  if (experienceFilter !== 'ALL') addActiveFilter('experience', `Experience: ${experienceFilter}`, () => setExperienceFilter('ALL'))
+  if (hackathonFilter !== 'ALL') addActiveFilter('hackathon', 'Hackathon participant', () => setHackathonFilter('ALL'))
+  if (leadershipFilter !== 'ALL') addActiveFilter('leadership', 'Leadership activity', () => setLeadershipFilter('ALL'))
+  if (researchFilter !== 'ALL') addActiveFilter('research', `Research: ${researchFilter}`, () => setResearchFilter('ALL'))
+  if (patentFilter !== 'ALL') addActiveFilter('patents', `Patents: ${patentFilter}`, () => setPatentFilter('ALL'))
+  if (extraScoreFilter !== 'ALL') addActiveFilter('extra', `Activity score ≥ ${extraScoreFilter}`, () => setExtraScoreFilter('ALL'))
+  if (shortlistOnly) addActiveFilter('shortlist', 'Potential shortlist', () => setShortlistOnly(false))
+  if (dateFromFilter) addActiveFilter('date-from', `From: ${dateFromFilter}`, () => setDateFromFilter(''))
+  if (dateToFilter) addActiveFilter('date-to', `To: ${dateToFilter}`, () => setDateToFilter(''))
 
   // Metrics & Distributions
   const metrics = useMemo(() => {
@@ -493,6 +799,8 @@ export function RecruiterDashboardPage() {
       const valid = values.filter(Number.isFinite)
       return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : 0
     }
+    const averageScore = average(scores)
+    const scoreDeviation = Math.sqrt(average(scores.map((score) => (score - averageScore) ** 2)))
     const collegeMap = new Map<
       string,
       {
@@ -503,6 +811,9 @@ export function RecruiterDashboardPage() {
         mpe: number
         mpeCount: number
         score: number
+        skillScore: number
+        recentCount: number
+        previousCount: number
       }
     >()
 
@@ -516,6 +827,9 @@ export function RecruiterDashboardPage() {
         mpe: 0,
         mpeCount: 0,
         score: 0,
+        skillScore: 0,
+        recentCount: 0,
+        previousCount: 0,
       }
       current.count += 1
       current.cgpa += candidate.cgpa || 0
@@ -525,7 +839,13 @@ export function RecruiterDashboardPage() {
         current.mpe += candidate.mpeCutOff
         current.mpeCount += 1
       }
-      current.score += scoreCandidate(candidate).overall
+      const candidateScore = scoreCandidate(candidate)
+      current.score += candidateScore.overall
+      current.skillScore += candidateScore.skills
+      const submittedAt = new Date(candidate.timestamp).getTime()
+      const age = now.getTime() - submittedAt
+      if (Number.isFinite(submittedAt) && age >= 0 && age <= 30 * 24 * 60 * 60 * 1000) current.recentCount += 1
+      else if (Number.isFinite(submittedAt) && age > 30 * 24 * 60 * 60 * 1000 && age <= 60 * 24 * 60 * 60 * 1000) current.previousCount += 1
       collegeMap.set(name, current)
     })
 
@@ -538,15 +858,23 @@ export function RecruiterDashboardPage() {
         avgTwelfth: values.twelfth / values.count,
         avgMpe: values.mpeCount ? values.mpe / values.mpeCount : 0,
         avgScore: values.score / values.count,
+        avgSkillScore: values.skillScore / values.count,
+        recentCount: values.recentCount,
+        previousCount: values.previousCount,
+        growth: values.recentCount - values.previousCount,
       }))
       .sort((a, b) => b.avgScore - a.avgScore)
     const skillCounts = countBy(candidates.flatMap((candidate) => candidate.allSkills))
-    const months = Array.from({ length: 6 }, (_, index) => {
-      const month = new Date(now.getFullYear(), now.getMonth() - 5 + index, 1)
+    const days = Array.from({ length: 14 }, (_, index) => {
+      const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 13 + index)
       return {
-        name: month.toLocaleString('en', { month: 'short' }),
+        name: day.toLocaleDateString('en', { month: 'short', day: 'numeric' }),
+        date: day.toLocaleDateString('sv-SE'),
         count: candidateCountByDate(
-          (date) => date.getFullYear() === month.getFullYear() && date.getMonth() === month.getMonth()
+          (date) =>
+            date.getFullYear() === day.getFullYear() &&
+            date.getMonth() === day.getMonth() &&
+            date.getDate() === day.getDate()
         ),
       }
     })
@@ -554,6 +882,43 @@ export function RecruiterDashboardPage() {
       name,
       count: scores.filter((score) => score >= min && score <= max).length,
     }))
+    const makeDistribution = (values: number[], buckets: { name: string; min: number; max: number }[]) =>
+      buckets.map(({ name, min, max }) => ({
+        name,
+        count: values.filter((value) => value >= min && value < max).length,
+      }))
+    const tenthDistribution = makeDistribution(
+      candidates.map((candidate) => candidate.tenthPercentage),
+      [
+        { name: '< 50%', min: 0, max: 50 },
+        { name: '50–59%', min: 50, max: 60 },
+        { name: '60–69%', min: 60, max: 70 },
+        { name: '70–79%', min: 70, max: 80 },
+        { name: '80–89%', min: 80, max: 90 },
+        { name: '90%+', min: 90, max: 101 },
+      ]
+    )
+    const twelfthDistribution = makeDistribution(
+      candidates.map((candidate) => candidate.twelfthPercentage),
+      [
+        { name: '< 50%', min: 0, max: 50 },
+        { name: '50–59%', min: 50, max: 60 },
+        { name: '60–69%', min: 60, max: 70 },
+        { name: '70–79%', min: 70, max: 80 },
+        { name: '80–89%', min: 80, max: 90 },
+        { name: '90%+', min: 90, max: 101 },
+      ]
+    )
+    const mpeDistribution = makeDistribution(
+      candidates.map((candidate) => candidate.mpeCutOff),
+      [
+        { name: '< 50', min: 0, max: 50 },
+        { name: '50–99', min: 50, max: 100 },
+        { name: '100–149', min: 100, max: 150 },
+        { name: '150–179', min: 150, max: 180 },
+        { name: '180+', min: 180, max: 201 },
+      ]
+    )
     const cgpaDistribution = [
       { name: '< 6.0', min: 0, max: 6 },
       { name: '6.0–6.9', min: 6, max: 7 },
@@ -580,7 +945,7 @@ export function RecruiterDashboardPage() {
     const states = countBy(candidates.map((candidate) => candidate.state || 'Not specified'))
     const years = countBy(candidates.map((candidate) => String(candidate.passingYear || 'Unknown')))
       .sort((a, b) => a.name.localeCompare(b.name))
-    const statuses = countBy(candidates.map((candidate) => candidate.status))
+    const statuses = countBy(candidates.map((candidate) => getCandidateStatus(candidate)))
     const genderDistribution = [
       { name: 'Female', count: genderCount('Female') },
       { name: 'Male', count: genderCount('Male') },
@@ -599,6 +964,10 @@ export function RecruiterDashboardPage() {
       thisMonth: candidateCountByDate((date) => date >= startOfMonth && date <= now),
       avgCgpa: average(candidates.map((candidate) => candidate.cgpa)),
       avgScore: average(scoreRows.map((row) => row.overall)),
+      averageScoreRange: [
+        Math.max(0, Math.floor(averageScore - scoreDeviation)),
+        Math.min(100, Math.ceil(averageScore + scoreDeviation)),
+      ] as const,
       experienced,
       freshers: candidates.length - experienced,
       female: genderCount('Female'),
@@ -606,14 +975,24 @@ export function RecruiterDashboardPage() {
       other: genderDistribution[2].count,
       shortlistCount: candidates.filter(meetsShortlistCriteria).length,
       top10Score: percentileScore(0.9),
+      top5Score: percentileScore(0.95),
       top25Score: percentileScore(0.75),
       bottom10Score: percentileScore(0.1),
       bestScore: scores.length ? scores[scores.length - 1] : 0,
       belowAverageCount: scoreDistribution[0]?.count || 0,
       scoreDistribution,
       cgpaDistribution,
-      months,
+      tenthDistribution,
+      twelfthDistribution,
+      mpeDistribution,
+      days,
       collegeIntelligence: collegeIntelligence.slice(0, 8),
+      fastestGrowingColleges: [...collegeIntelligence]
+        .sort((a, b) => b.growth - a.growth)
+        .slice(0, 5),
+      mostSkilledColleges: [...collegeIntelligence]
+        .sort((a, b) => b.avgSkillScore - a.avgSkillScore)
+        .slice(0, 5),
       skillHeatmap,
       domainDistribution: domains.slice(0, 8),
       branchDistribution: branches.slice(0, 8),
@@ -632,10 +1011,149 @@ export function RecruiterDashboardPage() {
         averageScore: average(scoreRows.map((row) => row.overall)),
       },
     }
-  }, [candidates])
+  }, [candidates, getCandidateStatus])
 
+  const resetCandidateFilters = () => {
+    setSearchQuery('')
+    setDomainFilter('ALL')
+    setWorkModeFilter('ALL')
+    setStateFilter('ALL')
+    setCgpaFilter('ALL')
+    setTenthFilter('ALL')
+    setTwelfthFilter('ALL')
+    setMpeFilter('ALL')
+    setSkillFilter('ALL')
+    setProjectFilter('ALL')
+    setExperienceFilter('ALL')
+    setStatusFilter('ALL')
+    setMinimumScoreFilter('ALL')
+    setShortlistOnly(false)
+    setHackathonFilter('ALL')
+    setLeadershipFilter('ALL')
+    setResearchFilter('ALL')
+    setPatentFilter('ALL')
+    setExtraScoreFilter('ALL')
+    setCollegeFilter('ALL')
+    setDegreeFilter('ALL')
+    setBranchFilter('ALL')
+    setGraduationYearFilter('ALL')
+    setGenderFilter('ALL')
+    setDateFromFilter('')
+    setDateToFilter('')
+    setCandidateDrilldown(null)
+  }
+
+  const openCandidateSlice = (dimension: string, value?: string) => {
+    resetCandidateFilters()
+    setActiveView('candidates')
+    if (!value || dimension === 'all') return
+    switch (dimension) {
+      case 'cgpa': setCgpaFilter(value); break
+      case 'state': setStateFilter(value); break
+      case 'college': setCollegeFilter(value); break
+      case 'degree': setDegreeFilter(value); break
+      case 'branch': setBranchFilter(value); break
+      case 'year': setGraduationYearFilter(value); break
+      case 'gender': setGenderFilter(value); break
+      case 'domain': setDomainFilter(value); break
+      case 'skill': setSkillFilter(value); break
+      case 'status': setStatusFilter(value); break
+      case 'experience': setExperienceFilter(value === 'Experienced' ? 'EXPERIENCED' : 'FRESHER'); break
+      case 'score': setMinimumScoreFilter(value); break
+      case 'tenth': setTenthFilter(value); break
+      case 'twelfth': setTwelfthFilter(value); break
+      case 'mpe': setMpeFilter(value); break
+      case 'date':
+        setDateFromFilter(value)
+        setDateToFilter(value)
+        break
+      case 'shortlist':
+        setShortlistOnly(true)
+        break
+    }
+  }
+
+  const openCandidateDrilldown = (label: string, matchingCandidates: RecruiterCandidateRecord[]) => {
+    resetCandidateFilters()
+    setCandidateDrilldown({
+      label,
+      ids: matchingCandidates.map((candidate) => candidate.applicationId),
+    })
+    setCurrentPage(1)
+    setActiveView('candidates')
+  }
+
+  const openScoreBucket = (name: string) => {
+    const bucket = SCORE_BUCKETS.find((item) => item.name === name)
+    if (!bucket) return
+    openCandidateDrilldown(
+      `Talent score ${name}`,
+      candidates.filter((candidate) => {
+        const score = scoreCandidate(candidate).overall
+        return score >= bucket.min && score <= bucket.max
+      })
+    )
+  }
+
+  const openCgpaBucket = (name: string) => {
+    const ranges: Record<string, [number, number]> = {
+      '< 6.0': [0, 6],
+      '6.0–6.9': [6, 7],
+      '7.0–7.9': [7, 8],
+      '8.0–8.9': [8, 9],
+      '9.0+': [9, 11],
+    }
+    const range = ranges[name]
+    if (!range) return
+    openCandidateDrilldown(
+      `CGPA ${name}`,
+      candidates.filter((candidate) => candidate.cgpa >= range[0] && candidate.cgpa < range[1])
+    )
+  }
+
+  const openAcademicBucket = (dimension: 'tenth' | 'twelfth' | 'mpe', name: string) => {
+    const ranges: Record<'tenth' | 'twelfth' | 'mpe', Record<string, [number, number]>> = {
+      tenth: {
+        '< 50%': [0, 50],
+        '50–59%': [50, 60],
+        '60–69%': [60, 70],
+        '70–79%': [70, 80],
+        '80–89%': [80, 90],
+        '90%+': [90, 101],
+      },
+      twelfth: {
+        '< 50%': [0, 50],
+        '50–59%': [50, 60],
+        '60–69%': [60, 70],
+        '70–79%': [70, 80],
+        '80–89%': [80, 90],
+        '90%+': [90, 101],
+      },
+      mpe: {
+        '< 50': [0, 50],
+        '50–99': [50, 100],
+        '100–149': [100, 150],
+        '150–179': [150, 180],
+        '180+': [180, 201],
+      },
+    }
+    const range = ranges[dimension][name]
+    if (!range) return
+    const valueFor = (candidate: RecruiterCandidateRecord) =>
+      dimension === 'tenth'
+        ? candidate.tenthPercentage
+        : dimension === 'twelfth'
+          ? candidate.twelfthPercentage
+          : candidate.mpeCutOff
+    openCandidateDrilldown(
+      `${dimension === 'mpe' ? 'MPE' : dimension === 'tenth' ? '10th' : '12th'} ${name}`,
+      candidates.filter((candidate) => valueFor(candidate) >= range[0] && valueFor(candidate) < range[1])
+    )
+  }
+
+  const exportCandidates = selectedCandidates.length ? selectedCandidates : candidateResults
   const exportRows = () =>
-    filteredCandidates.map((c) => {
+    exportCandidates.map((c) => {
       const score = scoreCandidate(c)
       return {
         'Application ID': c.applicationId,
@@ -665,7 +1183,7 @@ export function RecruiterDashboardPage() {
         'Preferred Domain': c.preferredDomain,
         'Work Mode': c.preferredWorkMode,
         'Problem Solving': c.problemSolvingRating,
-        Status: c.status,
+        Status: getCandidateStatus(c),
         'Shortlist Criteria Met': meetsShortlistCriteria(c) ? 'Yes' : 'No',
         'Photo URL': c.photoUrl,
         'Resume URL': c.resumeUrl,
@@ -714,7 +1232,7 @@ export function RecruiterDashboardPage() {
   }
 
   const handleExportPdfReport = () => {
-    if (filteredCandidates.length === 0) return
+    if (exportCandidates.length === 0) return
     const report = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
     const margin = 42
     const lineHeight = 16
@@ -734,7 +1252,7 @@ export function RecruiterDashboardPage() {
     }
 
     write('TRUSTGRID.AI · Recruitment Intelligence Report', 18, true)
-    write(`Generated ${new Date().toLocaleString()} · ${filteredCandidates.length} of ${candidates.length} applicants`, 10)
+    write(`Generated ${new Date().toLocaleString()} · ${exportCandidates.length} of ${candidates.length} applicants`, 10)
     write(
       `Cohort averages — CGPA ${analytics.avgCgpa.toFixed(2)} · 10th ${metrics.avgTenth}% · 12th ${metrics.avgTwelfth}% · MPE ${metrics.avgMpe}/200 · Candidate score ${analytics.avgScore.toFixed(1)}/100`,
       10
@@ -744,10 +1262,10 @@ export function RecruiterDashboardPage() {
       9
     )
     write('Applicant results', 13, true)
-    filteredCandidates.forEach((candidate) => {
+    exportCandidates.forEach((candidate) => {
       const score = scoreCandidate(candidate)
       write(
-        `${candidate.fullName} · ${candidate.applicationId} · ${candidate.collegeName} · CGPA ${candidate.cgpa} · Score ${score.overall}/100 · ${candidate.status}${meetsShortlistCriteria(candidate) ? ' · Potential shortlist' : ''}`,
+        `${candidate.fullName} · ${candidate.applicationId} · ${candidate.collegeName} · CGPA ${candidate.cgpa} · Score ${score.overall}/100 · ${getCandidateStatus(candidate)}${meetsShortlistCriteria(candidate) ? ' · Potential shortlist' : ''}`,
         9
       )
     })
@@ -756,8 +1274,60 @@ export function RecruiterDashboardPage() {
     toast({
       type: 'success',
       title: 'PDF Report Exported',
-      description: `${filteredCandidates.length} filtered candidate records included.`,
+      description: `${exportCandidates.length} candidate record(s) included.`,
     })
+  }
+
+  const handleExportAnalytics = () => {
+    const workbook = XLSX.utils.book_new()
+    const summary = [
+      { Metric: 'Total applications', Value: candidates.length },
+      { Metric: 'Applications today', Value: analytics.today },
+      { Metric: 'Applications this week', Value: analytics.thisWeek },
+      { Metric: 'Average CGPA', Value: analytics.avgCgpa.toFixed(2) },
+      { Metric: 'Average talent score', Value: analytics.avgScore.toFixed(1) },
+      { Metric: 'Potential shortlist', Value: analytics.shortlistCount },
+    ]
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(summary), 'Summary')
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(analytics.scoreDistribution), 'Talent score')
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(analytics.cgpaDistribution), 'CGPA')
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(analytics.tenthDistribution), '10th marks')
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(analytics.twelfthDistribution), '12th marks')
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(analytics.mpeDistribution), 'MPE')
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(analytics.branchDistribution), 'Branches')
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(analytics.skillHeatmap), 'Skills')
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(analytics.collegeIntelligence), 'Colleges')
+    XLSX.writeFile(workbook, `trustgrid-analytics-${new Date().toISOString().slice(0, 10)}.xlsx`)
+    toast({
+      type: 'success',
+      title: 'Analytics downloaded',
+      description: 'Workbook contains summary, score, academic, branch, skill, and college data.',
+    })
+  }
+
+  const handleEmailSelectedCandidates = () => {
+    const emails = selectedCandidates.map((candidate) => candidate.email).filter(Boolean)
+    if (emails.length === 0) return
+    window.location.href = `mailto:?bcc=${encodeURIComponent(emails.join(','))}`
+  }
+
+  const renderCandidateCell = (candidate: RecruiterCandidateRecord, column: TableColumnKey) => {
+    switch (column) {
+      case 'applicationId': return <span className="font-mono text-xs font-semibold text-primary">{candidate.applicationId}</span>
+      case 'name': return <span className="font-semibold">{candidate.fullName}</span>
+      case 'email': return candidate.email
+      case 'mobile': return candidate.mobileNumber
+      case 'college': return candidate.collegeName
+      case 'degree': return candidate.degree
+      case 'branch': return candidate.branch
+      case 'cgpa': return candidate.cgpa.toFixed(2)
+      case 'tenth': return `${candidate.tenthPercentage}%`
+      case 'twelfth': return `${candidate.twelfthPercentage}%`
+      case 'mpe': return candidate.mpeCutOff
+      case 'status': return <Badge variant="secondary">{getCandidateStatus(candidate)}</Badge>
+      case 'date': return formatDateReadable(candidate.timestamp)
+      case 'score': return scoreCandidate(candidate).overall
+    }
   }
 
   if (!isAuthenticated) {
@@ -782,6 +1352,27 @@ export function RecruiterDashboardPage() {
                 </p>
               </div>
             </div>
+
+            {[
+              { title: '10th percentage distribution', data: analytics.tenthDistribution, color: '#0EA5E9' },
+              { title: '12th percentage distribution', data: analytics.twelfthDistribution, color: '#6366F1' },
+              { title: 'MPE cut-off distribution', data: analytics.mpeDistribution, color: '#14B8A6' },
+            ].map((chart) => (
+              <div key={chart.title} className="glass-card rounded-2xl p-5">
+                <h3 className="font-display text-base font-bold">{chart.title}</h3>
+                <div className="mt-3 h-64">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={chart.data}>
+                      <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
+                      <XAxis dataKey="name" tick={{ fontSize: 10 }} />
+                      <YAxis allowDecimals={false} />
+                      <Tooltip />
+                      <Bar dataKey="count" fill={chart.color} radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            ))}
 
             <form onSubmit={handleAdminLogin} className="space-y-4">
               <div className="space-y-1.5">
@@ -840,7 +1431,7 @@ export function RecruiterDashboardPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
+    <div className="min-h-screen flex flex-col bg-[#f6f9ff] text-slate-900">
       <Navbar />
       <main className="flex-1 py-8 sm:py-10">
         <div className="container space-y-8">
@@ -873,32 +1464,6 @@ export function RecruiterDashboardPage() {
               </Button>
               <Button
                 type="button"
-                variant="outline"
-                onClick={handleExportCsv}
-                disabled={filteredCandidates.length === 0}
-              >
-                <Download className="h-4 w-4" />
-                Export CSV
-              </Button>
-              <Button
-                type="button"
-                onClick={handleExportExcel}
-                disabled={filteredCandidates.length === 0}
-              >
-                <FileSpreadsheet className="h-4 w-4" />
-                Export Excel (.xlsx)
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleExportPdfReport}
-                disabled={filteredCandidates.length === 0}
-              >
-                <FileText className="h-4 w-4" />
-                PDF report
-              </Button>
-              <Button
-                type="button"
                 variant="ghost"
                 onClick={handleAdminLogout}
                 title="Sign Out"
@@ -916,8 +1481,9 @@ export function RecruiterDashboardPage() {
           >
             {([
               ['overview', 'Executive Overview'],
+              ['candidates', 'Candidate Intelligence'],
               ['analytics', 'Analytics Center'],
-              ['candidates', 'Talent Pool'],
+              ['actions', 'Action Center'],
             ] as const).map(([view, label]) => (
               <button
                 key={view}
@@ -945,284 +1511,230 @@ export function RecruiterDashboardPage() {
             </div>
           )}
 
-          {loading ? (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <Skeleton key={i} className="h-32 rounded-2xl" />
-              ))}
+          {loading && activeView === 'overview' ? (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-36 rounded-2xl" />)}
             </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
+          ) : !loading && activeView === 'overview' && (
+            <section aria-label="Executive recruitment metrics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
               {[
-                { label: 'Total Applicants', value: metrics.total, detail: 'All applications in view', icon: Users },
-                { label: 'Today', value: analytics.today, detail: 'Submitted today', icon: CalendarCheck },
-                { label: 'This Week', value: analytics.thisWeek, detail: 'Week to date', icon: CalendarDays },
-                { label: 'This Month', value: analytics.thisMonth, detail: 'Month to date', icon: CalendarDays },
-                { label: 'Average CGPA', value: analytics.avgCgpa.toFixed(2), detail: 'Out of 10.0', icon: GraduationCap },
-                { label: 'Average Candidate Score', value: `${analytics.avgScore.toFixed(1)}`, detail: 'Transparent 0–100 index', icon: Sparkles },
-              ].map(({ label, value, detail, icon: Icon }) => (
-                <div key={label} className="glass-card rounded-2xl border border-border/70 p-5">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="space-y-2">
-                      <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
-                      <p className="font-display text-3xl font-extrabold tracking-tight">{value}</p>
-                      <p className="text-xs text-muted-foreground">{detail}</p>
-                    </div>
-                    <span className="rounded-xl bg-primary/10 p-2.5 text-primary">
-                      <Icon className="h-4 w-4" />
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {!loading && (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-              {[
-                { label: 'Average 10th', value: `${metrics.avgTenth}%`, detail: 'Cohort average' },
-                { label: 'Average 12th', value: `${metrics.avgTwelfth}%`, detail: 'Cohort average' },
-                { label: 'Average MPE', value: `${metrics.avgMpe}`, detail: 'Out of 200' },
-                { label: 'Experienced', value: analytics.experienced, detail: 'Internship or work history' },
-                { label: 'Freshers', value: analytics.freshers, detail: 'No experience listed' },
                 {
-                  label: 'Gender Mix',
-                  value: `${analytics.female}F · ${analytics.male}M · ${analytics.other}O`,
-                  detail: 'Female · male · other/undisclosed',
+                  label: 'Total applications',
+                  value: metrics.total,
+                  detail: `${analytics.thisWeek} received this week`,
+                  trend: analytics.days.map((day) => day.count),
+                  icon: Users,
+                  onClick: () => openCandidateSlice('all'),
                 },
-              ].map(({ label, value, detail }) => (
-                <div key={label} className="glass-card rounded-2xl border border-border/70 p-5">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">{label}</p>
-                  <p className="mt-2 font-display text-2xl font-extrabold">{value}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{detail}</p>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {/* Charts Grid */}
-          {!loading && activeView === 'overview' && (
-            <div className="grid gap-6 lg:grid-cols-2">
-              {/* Domain Breakdown */}
-              <div className="glass-card rounded-2xl p-5 space-y-4">
-                <h3 className="font-display text-base font-bold">Domain Breakdown</h3>
-                <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={metrics.domainDist}
-                        dataKey="count"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        innerRadius={52}
-                        outerRadius={86}
-                        paddingAngle={3}
-                      >
-                        {metrics.domainDist.map((_, index) => (
-                          <Cell
-                            key={`cell-${index}`}
-                            fill={CHART_COLORS[index % CHART_COLORS.length]}
-                          />
-                        ))}
-                      </Pie>
-                      <Tooltip />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {metrics.domainDist.map((d, i) => (
-                    <span
-                      key={d.name}
-                      className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
-                    >
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: CHART_COLORS[i % CHART_COLORS.length] }}
-                      />
-                      {d.name} ({d.count})
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              {/* Top Skills */}
-              <div className="glass-card rounded-2xl p-5 space-y-4">
-                <h3 className="font-display text-base font-bold">Top Skills</h3>
-                <div className="h-72">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={metrics.skillDist} layout="vertical" margin={{ left: 20 }}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
-                      <XAxis type="number" allowDecimals={false} />
-                      <YAxis
-                        type="category"
-                        dataKey="name"
-                        width={110}
-                        tick={{ fontSize: 11 }}
-                      />
-                      <Tooltip />
-                      <Bar dataKey="count" fill="#3B82F6" radius={[0, 6, 6, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              {/* Applications by State */}
-              <div className="glass-card rounded-2xl p-5 space-y-4">
-                <h3 className="font-display text-base font-bold">Applications by State</h3>
-                <div className="h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={metrics.stateDist}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
-                      <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                      <YAxis allowDecimals={false} />
-                      <Tooltip />
-                      <Bar dataKey="count" fill="#06B6D4" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              {/* Top Colleges */}
-              <div className="glass-card rounded-2xl p-5 space-y-4">
-                <h3 className="font-display text-base font-bold">Top Colleges</h3>
-                <div className="space-y-3">
-                  {metrics.topColleges.map((col, idx) => (
-                    <div
-                      key={col.name}
-                      className="flex items-center justify-between rounded-xl border border-border/70 bg-background/50 px-4 py-3"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-500/15 text-xs font-bold text-[#3B82F6]">
-                          #{idx + 1}
-                        </span>
-                        <span className="text-sm font-medium truncate">{col.name}</span>
-                      </div>
-                      <Badge variant="emerald">{col.count} candidate(s)</Badge>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Leadership Distribution */}
-              <div className="glass-card rounded-2xl p-5 space-y-4 lg:col-span-2">
-                <h3 className="font-display text-base font-bold">Leadership Distribution</h3>
-                <div className="h-56">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={metrics.leadershipDist}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
-                      <XAxis dataKey="name" tick={{ fontSize: 12 }} />
-                      <YAxis allowDecimals={false} />
-                      <Tooltip />
-                      <Bar dataKey="count" fill="#10B981" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {!loading && activeView === 'overview' && (
-            <section className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
-              <div className="glass-card rounded-2xl border border-border/70 p-6">
-                <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <div className="flex items-center gap-2 text-sm font-bold">
-                      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                      Shortlist intelligence
-                    </div>
-                    <p className="mt-1 max-w-xl text-xs leading-5 text-muted-foreground">
-                      Potential candidates meet all available rules: CGPA &gt; 8, 10th &gt; 80%,
-                      12th &gt; 80%, MPE &gt; 150, at least 2 projects, and skill score &gt; 70.
-                    </p>
-                  </div>
-                  <Button
+                {
+                  label: 'Applications today',
+                  value: analytics.today,
+                  detail: 'Compared against the recent 14-day pattern',
+                  trend: analytics.days.map((day) => day.count),
+                  icon: CalendarCheck,
+                  onClick: () => {
+                    const today = new Date().toLocaleDateString('sv-SE')
+                    openCandidateSlice('date', today)
+                  },
+                },
+                {
+                  label: 'Average CGPA',
+                  value: analytics.avgCgpa.toFixed(2),
+                  detail: 'Cohort average · out of 10',
+                  trend: analytics.cgpaDistribution.map((bucket) => bucket.count),
+                  icon: GraduationCap,
+                  onClick: () => setActiveView('analytics'),
+                },
+                {
+                  label: 'Top talent score',
+                  value: `${analytics.bestScore}/100`,
+                  detail: 'Highest transparent score in this cohort',
+                  trend: analytics.scoreDistribution.map((bucket) => bucket.count),
+                  icon: Sparkles,
+                  onClick: () => {
+                    resetCandidateFilters()
+                    setSortKey('score')
+                    setSortDirection('desc')
+                    setActiveView('candidates')
+                  },
+                },
+                {
+                  label: 'Shortlisted',
+                  value: candidates.filter((candidate) => getCandidateStatus(candidate) === 'Shortlisted').length,
+                  detail: 'Current pipeline status',
+                  trend: analytics.statusDistribution.map((status) => status.count),
+                  icon: CheckCircle2,
+                  onClick: () => openCandidateSlice('status', 'Shortlisted'),
+                },
+                {
+                  label: 'Pending review',
+                  value: candidates.filter((candidate) => getCandidateStatus(candidate) === 'Review Pending').length,
+                  detail: 'Review annotations are browser-local',
+                  trend: analytics.statusDistribution.map((status) => status.count),
+                  icon: CalendarDays,
+                  onClick: () => openCandidateSlice('status', 'Review Pending'),
+                },
+              ].map(({ label, value, detail, trend, icon: Icon, onClick }) => {
+                const max = Math.max(1, ...trend)
+                return (
+                  <button
+                    key={label}
                     type="button"
-                    variant="outline"
-                    onClick={() => {
+                    onClick={onClick}
+                    className="group rounded-2xl border border-blue-100 bg-gradient-to-br from-white via-white to-blue-50 p-5 text-left shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                  >
+                    <div className="flex items-start justify-between gap-4">
+                      <div>
+                        <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</p>
+                        <p className="mt-2 font-display text-3xl font-bold text-slate-900">{value}</p>
+                        <p className="mt-1 text-xs text-slate-500">{detail}</p>
+                      </div>
+                      <span className="rounded-xl bg-blue-100 p-2.5 text-blue-700 transition group-hover:bg-blue-600 group-hover:text-white">
+                        <Icon className="h-4 w-4" />
+                      </span>
+                    </div>
+                    <div aria-hidden="true" className="mt-4 flex h-7 items-end gap-1">
+                      {trend.slice(-12).map((count, index) => (
+                        <span
+                          key={`${index}-${count}`}
+                          className="min-w-1 flex-1 rounded-t-sm bg-blue-400/70 transition-colors group-hover:bg-blue-600/80"
+                          style={{ height: `${Math.max(10, (count / max) * 100)}%` }}
+                        />
+                      ))}
+                    </div>
+                  </button>
+                )
+              })}
+            </section>
+          )}
+
+          {!loading && activeView === 'actions' && (
+            <section className="space-y-5">
+              <div>
+                <h2 className="font-display text-xl font-bold">Action Center</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Export useful views, prepare a shortlist, and take browser-local bulk actions.</p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                <article className="glass-card rounded-2xl border border-blue-100 bg-gradient-to-br from-white to-blue-50 p-5">
+                  <h3 className="font-semibold">Export applicants</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">Exports the filtered list, or selected candidates if any are selected.</p>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <Button type="button" size="sm" onClick={handleExportCsv} disabled={exportCandidates.length === 0}><Download className="h-4 w-4" />CSV</Button>
+                    <Button type="button" size="sm" variant="outline" onClick={handleExportExcel} disabled={exportCandidates.length === 0}><FileSpreadsheet className="h-4 w-4" />Excel</Button>
+                    <Button type="button" size="sm" variant="outline" onClick={handleExportPdfReport} disabled={exportCandidates.length === 0}><FileText className="h-4 w-4" />Report</Button>
+                  </div>
+                </article>
+                <article className="glass-card rounded-2xl border border-border/70 p-5">
+                  <h3 className="font-semibold">Shortlist &amp; select</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">Use the current shortlist criteria or select the filtered results for batch review.</p>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <Button type="button" size="sm" onClick={() => {
+                      resetCandidateFilters()
                       setShortlistOnly(true)
                       setActiveView('candidates')
-                    }}
-                  >
-                    Review {analytics.shortlistCount} candidates
-                  </Button>
-                </div>
-                <div className="mt-6 grid gap-3 sm:grid-cols-3">
-                  {[
-                    { label: 'Potential shortlist', value: analytics.shortlistCount },
-                    { label: 'Top 25% score', value: `${analytics.top25Score}/100` },
-                    { label: 'Top score', value: `${analytics.bestScore}/100` },
-                  ].map((item) => (
-                    <div key={item.label} className="rounded-xl border border-border/70 bg-background/70 p-4">
-                      <p className="text-xs text-muted-foreground">{item.label}</p>
-                      <p className="mt-1 font-display text-2xl font-extrabold">{item.value}</p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              <div className="glass-card rounded-2xl border border-border/70 p-6">
-                <div className="flex items-center gap-2 text-sm font-bold">
-                  <Sparkles className="h-4 w-4 text-primary" />
-                  Talent signals
-                </div>
-                <div className="mt-4 space-y-3">
-                  <p className="flex justify-between gap-4 text-sm">
-                    <span className="text-muted-foreground">Most common skill</span>
-                    <span className="text-right font-semibold">{analytics.insights.topSkill?.name || '—'}</span>
-                  </p>
-                  <p className="flex justify-between gap-4 text-sm">
-                    <span className="text-muted-foreground">Most popular domain</span>
-                    <span className="text-right font-semibold">{analytics.insights.topDomain?.name || '—'}</span>
-                  </p>
-                  <p className="flex justify-between gap-4 text-sm">
-                    <span className="text-muted-foreground">Top-scoring college</span>
-                    <span className="text-right font-semibold">{analytics.insights.topCollege?.name || '—'}</span>
-                  </p>
-                  <p className="flex justify-between gap-4 text-sm">
-                    <span className="text-muted-foreground">Average readiness score</span>
-                    <span className="text-right font-semibold">{analytics.insights.averageScore.toFixed(1)}/100</span>
-                  </p>
-                </div>
-                <p className="mt-4 border-t border-border/70 pt-3 text-[11px] leading-5 text-muted-foreground">
-                  Scores are transparent rule-based indicators from available dashboard fields—not AI or a hiring decision.
-                </p>
+                    }}><CheckCircle2 className="h-4 w-4" />Review shortlist</Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => {
+                      setSelectedCandidateIds(candidateResults.map((candidate) => candidate.applicationId))
+                      setActiveView('candidates')
+                    }}>Select filtered ({candidateResults.length})</Button>
+                    {selectedCandidateIds.length > 0 && (
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedCandidateIds([])}>Clear selection</Button>
+                    )}
+                  </div>
+                </article>
+                <article className="glass-card rounded-2xl border border-border/70 p-5">
+                  <h3 className="font-semibold">Bulk review</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">{selectedCandidates.length} selected · changes remain local to this browser.</p>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <Button type="button" size="sm" variant="outline" disabled={!selectedCandidates.length} onClick={() => updateSelectedCandidates('Shortlisted')}>Shortlist</Button>
+                    <Button type="button" size="sm" variant="outline" disabled={!selectedCandidates.length} onClick={() => updateSelectedCandidates('Rejected')}>Reject</Button>
+                    <Button type="button" size="sm" variant="outline" disabled={!selectedCandidates.length} onClick={handleEmailSelectedCandidates}><Mail className="h-4 w-4" />Email</Button>
+                  </div>
+                </article>
+                <article className="glass-card rounded-2xl border border-border/70 p-5">
+                  <h3 className="font-semibold">Analytics workbook</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">Download overview, score distribution, academics, branches, skills, and college summaries.</p>
+                  <Button className="mt-4" size="sm" variant="secondary" type="button" onClick={handleExportAnalytics}><Download className="h-4 w-4" />Download analytics</Button>
+                </article>
+                <article className="glass-card rounded-2xl border border-dashed border-border/70 p-5">
+                  <h3 className="font-semibold">Reviewer assignment &amp; groups</h3>
+                  <p className="mt-1 text-xs text-muted-foreground">Shared reviewer accounts and candidate groups require backend support not exposed by the current API.</p>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    <Button type="button" size="sm" variant="outline" disabled title="Unavailable: no reviewer-assignment API">Assign reviewer</Button>
+                    <Button type="button" size="sm" variant="outline" disabled title="Unavailable: no shared candidate-group API">Create group</Button>
+                  </div>
+                </article>
               </div>
             </section>
           )}
 
           {!loading && activeView === 'analytics' && (
             <section className="space-y-6">
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+              <div>
+                <h2 className="font-display text-xl font-bold">Applicant bell curve &amp; percentile analysis</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Distribution bands and cohort thresholds from the applicant records currently returned by the recruiter API.</p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
                 {[
-                  { label: 'Top 10% score threshold', value: `${analytics.top10Score}/100` },
-                  { label: 'Top 25% score threshold', value: `${analytics.top25Score}/100` },
-                  { label: 'Cohort average score', value: `${analytics.avgScore.toFixed(1)}/100` },
-                  { label: 'Bottom 10% threshold', value: `${analytics.bottom10Score}/100` },
+                  {
+                    label: 'Top 5% score threshold',
+                    value: `${analytics.top5Score}/100`,
+                    onClick: () => openCandidateDrilldown('Top 5% talent scores', candidates.filter((candidate) => scoreCandidate(candidate).overall >= analytics.top5Score)),
+                  },
+                  {
+                    label: 'Top 10% score threshold',
+                    value: `${analytics.top10Score}/100`,
+                    onClick: () => openCandidateDrilldown('Top 10% talent scores', candidates.filter((candidate) => scoreCandidate(candidate).overall >= analytics.top10Score)),
+                  },
+                  {
+                    label: 'Top 25% score threshold',
+                    value: `${analytics.top25Score}/100`,
+                    onClick: () => openCandidateDrilldown('Top 25% talent scores', candidates.filter((candidate) => scoreCandidate(candidate).overall >= analytics.top25Score)),
+                  },
+                  {
+                    label: 'Average score range',
+                    value: `${analytics.averageScoreRange[0]}–${analytics.averageScoreRange[1]}`,
+                    onClick: () => openCandidateDrilldown('Average talent score range', candidates.filter((candidate) => {
+                      const score = scoreCandidate(candidate).overall
+                      return score >= analytics.averageScoreRange[0] && score <= analytics.averageScoreRange[1]
+                    })),
+                  },
+                  {
+                    label: 'Bottom 10% threshold',
+                    value: `${analytics.bottom10Score}/100`,
+                    onClick: () => openCandidateDrilldown('Bottom 10% talent scores', candidates.filter((candidate) => scoreCandidate(candidate).overall <= analytics.bottom10Score)),
+                  },
                 ].map((item) => (
-                  <div key={item.label} className="glass-card rounded-2xl border border-border/70 p-5">
+                  <button key={item.label} type="button" onClick={item.onClick} className="glass-card rounded-2xl border border-border/70 p-5 text-left transition hover:-translate-y-0.5 hover:border-blue-200 hover:shadow-md">
                     <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{item.label}</p>
                     <p className="mt-2 font-display text-2xl font-extrabold">{item.value}</p>
-                  </div>
+                  </button>
                 ))}
               </div>
 
               <div className="grid gap-6 xl:grid-cols-2">
                 <div className="glass-card rounded-2xl p-5">
-                  <h3 className="font-display text-base font-bold">Application growth · last 6 months</h3>
+                  <h3 className="font-display text-base font-bold">Applications by day · last 14 days</h3>
                   <div className="mt-4 h-72">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={analytics.months}>
-                        <defs>
-                          <linearGradient id="applicationGrowth" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="5%" stopColor="#2563EB" stopOpacity={0.28} />
-                            <stop offset="95%" stopColor="#2563EB" stopOpacity={0} />
-                          </linearGradient>
-                        </defs>
+                      <AreaChart
+                        data={analytics.days}
+                        onClick={(state) => {
+                          const date = state?.activePayload?.[0]?.payload?.date
+                          if (date) openCandidateSlice('date', date)
+                        }}
+                      >
                         <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
-                        <XAxis dataKey="name" />
+                        <XAxis dataKey="name" tick={{ fontSize: 10 }} />
                         <YAxis allowDecimals={false} />
                         <Tooltip />
-                        <Area type="monotone" dataKey="count" stroke="#2563EB" fill="url(#applicationGrowth)" />
+                        <Area
+                          type="monotone"
+                          dataKey="count"
+                          stroke="#2563EB"
+                          fill="#93C5FD"
+                          fillOpacity={0.35}
+                        />
                       </AreaChart>
                     </ResponsiveContainer>
                   </div>
@@ -1238,10 +1750,43 @@ export function RecruiterDashboardPage() {
                         <XAxis dataKey="name" />
                         <YAxis allowDecimals={false} />
                         <Tooltip />
-                        <Bar dataKey="count" fill="#6366F1" radius={[6, 6, 0, 0]} />
+                        <Bar
+                          dataKey="count"
+                          fill="#6366F1"
+                          radius={[6, 6, 0, 0]}
+                          onClick={(entry) => openCgpaBucket(entry?.payload?.name)}
+                        />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
+                </div>
+
+                <div className="xl:col-span-2 grid gap-4 sm:grid-cols-3">
+                  {[
+                    { title: '10th percentage distribution', dimension: 'tenth' as const, data: analytics.tenthDistribution, color: '#06B6D4' },
+                    { title: '12th percentage distribution', dimension: 'twelfth' as const, data: analytics.twelfthDistribution, color: '#6366F1' },
+                    { title: 'MPE cut-off distribution', dimension: 'mpe' as const, data: analytics.mpeDistribution, color: '#F59E0B' },
+                  ].map((chart) => (
+                    <div key={chart.dimension} className="glass-card rounded-2xl p-4">
+                      <h3 className="font-display text-sm font-bold">{chart.title}</h3>
+                      <div className="mt-3 h-52">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <BarChart data={chart.data}>
+                            <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
+                            <XAxis dataKey="name" tick={{ fontSize: 9 }} />
+                            <YAxis allowDecimals={false} />
+                            <Tooltip />
+                            <Bar
+                              dataKey="count"
+                              fill={chart.color}
+                              radius={[5, 5, 0, 0]}
+                              onClick={(entry) => openAcademicBucket(chart.dimension, entry?.payload?.name)}
+                            />
+                          </BarChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+                  ))}
                 </div>
 
                 <div className="glass-card rounded-2xl p-5">
@@ -1259,7 +1804,12 @@ export function RecruiterDashboardPage() {
                         <XAxis dataKey="name" />
                         <YAxis allowDecimals={false} />
                         <Tooltip />
-                        <Bar dataKey="count" fill="#10B981" radius={[6, 6, 0, 0]} />
+                        <Bar
+                          dataKey="count"
+                          fill="#10B981"
+                          radius={[6, 6, 0, 0]}
+                          onClick={(entry) => openScoreBucket(entry?.payload?.name)}
+                        />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -1281,8 +1831,12 @@ export function RecruiterDashboardPage() {
                           outerRadius={92}
                           paddingAngle={3}
                         >
-                          {analytics.genderDistribution.map((_, index) => (
-                            <Cell key={index} fill={CHART_COLORS[index % CHART_COLORS.length]} />
+                          {analytics.genderDistribution.map((entry, index) => (
+                            <Cell
+                              key={entry.name}
+                              fill={CHART_COLORS[index % CHART_COLORS.length]}
+                              onClick={() => openCandidateSlice('gender', entry.name)}
+                            />
                           ))}
                         </Pie>
                         <Tooltip />
@@ -1301,7 +1855,12 @@ export function RecruiterDashboardPage() {
                         <XAxis type="number" allowDecimals={false} />
                         <YAxis type="category" dataKey="name" width={120} tick={{ fontSize: 11 }} />
                         <Tooltip />
-                        <Bar dataKey="count" fill="#06B6D4" radius={[0, 6, 6, 0]} />
+                        <Bar
+                          dataKey="count"
+                          fill="#06B6D4"
+                          radius={[0, 6, 6, 0]}
+                          onClick={(entry) => openCandidateSlice('branch', entry?.payload?.name)}
+                        />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -1316,7 +1875,12 @@ export function RecruiterDashboardPage() {
                         <XAxis type="number" allowDecimals={false} />
                         <YAxis type="category" dataKey="name" width={150} tick={{ fontSize: 11 }} />
                         <Tooltip />
-                        <Bar dataKey="count" fill="#3B82F6" radius={[0, 6, 6, 0]} />
+                        <Bar
+                          dataKey="count"
+                          fill="#3B82F6"
+                          radius={[0, 6, 6, 0]}
+                          onClick={(entry) => openCandidateSlice('domain', entry?.payload?.name)}
+                        />
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
@@ -1333,7 +1897,7 @@ export function RecruiterDashboardPage() {
                     <Building2 className="h-5 w-5 text-primary" />
                   </div>
                   <div className="mt-4 overflow-x-auto">
-                    <table className="w-full min-w-[720px] text-left text-sm">
+                    <table className="w-full min-w-[900px] text-left text-sm">
                       <thead className="text-[11px] uppercase tracking-wide text-muted-foreground">
                         <tr>
                           <th className="pb-3 pr-3">College</th>
@@ -1342,18 +1906,24 @@ export function RecruiterDashboardPage() {
                           <th className="pb-3 pr-3">Avg 10th</th>
                           <th className="pb-3 pr-3">Avg 12th</th>
                           <th className="pb-3 pr-3">Avg MPE</th>
+                          <th className="pb-3 pr-3">Avg skill score</th>
                           <th className="pb-3">Avg score</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border/60">
                         {analytics.collegeIntelligence.map((college) => (
                           <tr key={college.name}>
-                            <td className="py-3 pr-3 font-medium">{college.name}</td>
+                            <td className="py-3 pr-3 font-medium">
+                              <button type="button" className="text-left hover:text-primary hover:underline" onClick={() => openCandidateSlice('college', college.name)}>
+                                {college.name}
+                              </button>
+                            </td>
                             <td className="py-3 pr-3">{college.count}</td>
                             <td className="py-3 pr-3">{college.avgCgpa.toFixed(2)}</td>
                             <td className="py-3 pr-3">{college.avgTenth.toFixed(1)}%</td>
                             <td className="py-3 pr-3">{college.avgTwelfth.toFixed(1)}%</td>
                             <td className="py-3 pr-3">{college.avgMpe.toFixed(1)}</td>
+                            <td className="py-3 pr-3">{college.avgSkillScore.toFixed(1)}</td>
                             <td className="py-3 font-semibold">{college.avgScore.toFixed(1)}</td>
                           </tr>
                         ))}
@@ -1363,6 +1933,30 @@ export function RecruiterDashboardPage() {
                       <p className="py-8 text-center text-sm text-muted-foreground">No college data available yet.</p>
                     )}
                   </div>
+                  <div className="mt-5 grid gap-4 md:grid-cols-2">
+                    <div className="rounded-xl border border-border/70 p-4">
+                      <h4 className="font-semibold">Most skilled colleges</h4>
+                      <div className="mt-3 space-y-2">
+                        {analytics.mostSkilledColleges.slice(0, 3).map((college) => (
+                          <button key={college.name} type="button" onClick={() => openCandidateSlice('college', college.name)} className="flex w-full justify-between gap-3 text-left text-xs hover:text-primary">
+                            <span className="truncate">{college.name}</span>
+                            <span className="font-semibold">{college.avgSkillScore.toFixed(1)}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="rounded-xl border border-border/70 p-4">
+                      <h4 className="font-semibold">Fastest growing · last 30 days</h4>
+                      <div className="mt-3 space-y-2">
+                        {analytics.fastestGrowingColleges.slice(0, 3).map((college) => (
+                          <button key={college.name} type="button" onClick={() => openCandidateSlice('college', college.name)} className="flex w-full justify-between gap-3 text-left text-xs hover:text-primary">
+                            <span className="truncate">{college.name}</span>
+                            <span className="font-semibold">{college.growth > 0 ? `+${college.growth}` : college.growth}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 <div className="glass-card rounded-2xl p-5">
@@ -1370,9 +1964,11 @@ export function RecruiterDashboardPage() {
                   <p className="mt-1 text-xs text-muted-foreground">Share of applicants listing each skill.</p>
                   <div className="mt-4 grid grid-cols-2 gap-2">
                     {analytics.skillHeatmap.map((skill) => (
-                      <div
+                      <button
+                        type="button"
                         key={skill.name}
-                        className="rounded-xl border border-border/70 p-3"
+                        onClick={() => openCandidateSlice('skill', skill.name)}
+                        className="rounded-xl border border-border/70 p-3 text-left transition hover:-translate-y-0.5 hover:border-blue-300 hover:shadow-sm"
                         style={{
                           backgroundColor: `rgba(37, 99, 235, ${0.04 + Math.min(skill.rate, 100) / 1000})`,
                         }}
@@ -1384,7 +1980,7 @@ export function RecruiterDashboardPage() {
                         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-background/80">
                           <div className="h-full rounded-full bg-primary" style={{ width: `${skill.rate}%` }} />
                         </div>
-                      </div>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -1392,10 +1988,10 @@ export function RecruiterDashboardPage() {
 
               <div className="grid gap-6 xl:grid-cols-4">
                 {[
-                  { title: 'Applicants by state', data: analytics.stateDistribution },
-                  { title: 'Applicants by graduation year', data: analytics.yearDistribution },
-                  { title: 'Experience mix', data: analytics.experienceDistribution },
-                  { title: 'Application status mix', data: analytics.statusDistribution },
+                  { title: 'Applicants by state', dimension: 'state', data: analytics.stateDistribution },
+                  { title: 'Applicants by graduation year', dimension: 'year', data: analytics.yearDistribution },
+                  { title: 'Experience mix', dimension: 'experience', data: analytics.experienceDistribution },
+                  { title: 'Application status mix', dimension: 'status', data: analytics.statusDistribution },
                 ].map((chart) => (
                   <div key={chart.title} className="glass-card rounded-2xl p-5">
                     <h3 className="font-display text-base font-bold">{chart.title}</h3>
@@ -1406,7 +2002,12 @@ export function RecruiterDashboardPage() {
                           <XAxis dataKey="name" tick={{ fontSize: 10 }} />
                           <YAxis allowDecimals={false} />
                           <Tooltip />
-                          <Bar dataKey="count" fill="#14B8A6" radius={[5, 5, 0, 0]} />
+                          <Bar
+                            dataKey="count"
+                            fill="#14B8A6"
+                            radius={[5, 5, 0, 0]}
+                            onClick={(entry) => openCandidateSlice(chart.dimension, entry?.payload?.name)}
+                          />
                         </BarChart>
                       </ResponsiveContainer>
                     </div>
@@ -1423,42 +2024,14 @@ export function RecruiterDashboardPage() {
               <div>
                 <h2 className="font-display text-lg font-bold">Talent pool</h2>
                 <p className="text-xs text-muted-foreground">
-                  Showing {filteredCandidates.length} of {candidates.length} applicants · read-only view
+                  Showing {candidateResults.length} of {candidates.length} applicants · recruiter data remains unchanged
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
                 <Button
                   type="button"
-                  variant={shortlistOnly ? 'default' : 'outline'}
-                  onClick={() => setShortlistOnly((current) => !current)}
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  {shortlistOnly ? 'Shortlist filter on' : `Potential shortlist (${analytics.shortlistCount})`}
-                </Button>
-                <Button
-                  type="button"
                   variant="ghost"
-                  onClick={() => {
-                    setSearchQuery('')
-                    setDomainFilter('ALL')
-                    setWorkModeFilter('ALL')
-                    setStateFilter('ALL')
-                    setCgpaFilter('ALL')
-                    setTenthFilter('ALL')
-                    setTwelfthFilter('ALL')
-                    setMpeFilter('ALL')
-                    setSkillFilter('ALL')
-                    setProjectFilter('ALL')
-                    setExperienceFilter('ALL')
-                    setStatusFilter('ALL')
-                    setMinimumScoreFilter('ALL')
-                    setShortlistOnly(false)
-                    setHackathonFilter('ALL')
-                    setLeadershipFilter('ALL')
-                    setResearchFilter('ALL')
-                    setPatentFilter('ALL')
-                    setExtraScoreFilter('ALL')
-                  }}
+                  onClick={resetCandidateFilters}
                 >
                   Reset filters
                 </Button>
@@ -1476,7 +2049,22 @@ export function RecruiterDashboardPage() {
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 lg:w-[760px]">
+              <Button type="button" variant="outline" onClick={() => setFiltersExpanded(true)}>
+                <Filter className="h-4 w-4" />
+                Filters
+                {activeFilterPills.length > 0 && (
+                  <Badge variant="secondary">{activeFilterPills.length}</Badge>
+                )}
+              </Button>
+            </div>
+
+            <Dialog open={filtersExpanded} onOpenChange={setFiltersExpanded}>
+              <DialogContent className="fixed inset-y-0 right-0 left-auto top-0 h-screen max-h-screen w-full max-w-xl translate-x-0 translate-y-0 overflow-y-auto rounded-none rounded-l-2xl">
+                <DialogHeader>
+                  <DialogTitle>Candidate filters</DialogTitle>
+                  <DialogDescription>Existing filters apply together. Remove any active filter from the candidate list.</DialogDescription>
+                </DialogHeader>
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <Select value={domainFilter} onValueChange={setDomainFilter}>
                   <SelectTrigger>
                     <Filter className="h-3.5 w-3.5 mr-1.5 text-muted-foreground" />
@@ -1489,6 +2077,68 @@ export function RecruiterDashboardPage() {
                         {d}
                       </SelectItem>
                     ))}
+                  </SelectContent>
+                </Select>
+
+                <Select
+                  value={collegeFilter}
+                  onValueChange={(value) => {
+                    setCollegeFilter(value)
+                    setDegreeFilter('ALL')
+                    setBranchFilter('ALL')
+                    setGraduationYearFilter('ALL')
+                  }}
+                >
+                  <SelectTrigger><SelectValue placeholder="College" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Colleges</SelectItem>
+                    {availableColleges.map((college) => <SelectItem key={college} value={college}>{college}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+
+                <Select
+                  value={degreeFilter}
+                  onValueChange={(value) => {
+                    setDegreeFilter(value)
+                    setBranchFilter('ALL')
+                    setGraduationYearFilter('ALL')
+                  }}
+                >
+                  <SelectTrigger><SelectValue placeholder="Degree" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Degrees</SelectItem>
+                    {availableDegrees.map((degree) => <SelectItem key={degree} value={degree}>{degree}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+
+                <Select
+                  value={branchFilter}
+                  onValueChange={(value) => {
+                    setBranchFilter(value)
+                    setGraduationYearFilter('ALL')
+                  }}
+                >
+                  <SelectTrigger><SelectValue placeholder="Branch" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Branches</SelectItem>
+                    {availableBranches.map((branch) => <SelectItem key={branch} value={branch}>{branch}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+
+                <Select value={graduationYearFilter} onValueChange={setGraduationYearFilter}>
+                  <SelectTrigger><SelectValue placeholder="Graduation year" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Graduation Years</SelectItem>
+                    {availableGraduationYears.map((year) => <SelectItem key={year} value={year}>{year}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+
+                <Select value={genderFilter} onValueChange={setGenderFilter}>
+                  <SelectTrigger><SelectValue placeholder="Gender" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ALL">All Genders</SelectItem>
+                    {Array.from(new Set(candidates.map((candidate) => candidate.gender).filter(Boolean))).sort()
+                      .map((gender) => <SelectItem key={gender} value={gender}>{gender}</SelectItem>)}
                   </SelectContent>
                 </Select>
 
@@ -1506,7 +2156,16 @@ export function RecruiterDashboardPage() {
                   </SelectContent>
                 </Select>
 
-                <Select value={stateFilter} onValueChange={setStateFilter}>
+                <Select
+                  value={stateFilter}
+                  onValueChange={(value) => {
+                    setStateFilter(value)
+                    setCollegeFilter('ALL')
+                    setDegreeFilter('ALL')
+                    setBranchFilter('ALL')
+                    setGraduationYearFilter('ALL')
+                  }}
+                >
                   <SelectTrigger>
                     <SelectValue placeholder="State" />
                   </SelectTrigger>
@@ -1532,8 +2191,24 @@ export function RecruiterDashboardPage() {
                   </SelectContent>
                 </Select>
               </div>
-            </div>
-
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                  Submitted from
+                  <Input type="date" value={dateFromFilter} onChange={(event) => setDateFromFilter(event.target.value)} />
+                </label>
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                  Submitted to
+                  <Input type="date" value={dateToFilter} onChange={(event) => setDateToFilter(event.target.value)} />
+                </label>
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                  University
+                  <Input disabled placeholder="Not available in recruiter summary" aria-label="University filter unavailable" />
+                </label>
+                <label className="space-y-1 text-xs font-medium text-muted-foreground">
+                  Certifications
+                  <Input disabled placeholder="Not available in recruiter summary" aria-label="Certification filter unavailable" />
+                </label>
+              </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-7 gap-2.5">
               <Select value={cgpaFilter} onValueChange={setCgpaFilter}>
                 <SelectTrigger><SelectValue placeholder="CGPA range" /></SelectTrigger>
@@ -1678,140 +2353,147 @@ export function RecruiterDashboardPage() {
                 </SelectContent>
               </Select>
             </div>
+              <div className="mt-4 flex justify-end">
+                <Button type="button" onClick={() => setFiltersExpanded(false)}>Apply filters</Button>
+              </div>
+              </DialogContent>
+            </Dialog>
 
-            {/* Candidate Table */}
-            <div className="overflow-x-auto rounded-xl border border-border/70">
-              <table className="w-full text-left text-sm">
-                <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
+            {activeFilterPills.length > 0 && (
+              <div aria-label="Active filters" className="flex flex-wrap gap-2">
+                {activeFilterPills.map((filter) => (
+                  <button
+                    key={filter.id}
+                    type="button"
+                    onClick={filter.clear}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-medium text-blue-800 transition hover:bg-blue-100"
+                    aria-label={`Remove ${filter.label} filter`}
+                  >
+                    {filter.label}
+                    <X className="h-3 w-3" />
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <details className="rounded-xl border border-border/70 px-4 py-3">
+              <summary className="cursor-pointer text-sm font-semibold">Show / hide table columns</summary>
+              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+                {TABLE_COLUMNS.map(([key, label]) => (
+                  <label key={key} className="flex items-center gap-2 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={columnVisibility[key]}
+                      onChange={(event) => {
+                        const checkedCount = Object.values(columnVisibility).filter(Boolean).length
+                        if (!event.target.checked && checkedCount === 1) return
+                        setColumnVisibility((current) => ({ ...current, [key]: event.target.checked }))
+                      }}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </details>
+
+            <div className="overflow-auto rounded-xl border border-border/70">
+              <table className="w-full min-w-[1150px] text-left text-sm">
+                <thead className="sticky top-0 z-10 bg-slate-100 text-xs uppercase text-slate-600">
                   <tr>
-                    <th className="px-4 py-3 font-semibold">Candidate</th>
-                    <th className="px-4 py-3 font-semibold">Application ID</th>
-                    <th className="px-4 py-3 font-semibold">College &amp; CGPA</th>
-                    <th className="px-4 py-3 font-semibold">Domain &amp; Mode</th>
-                    <th className="px-4 py-3 font-semibold">Skills</th>
-                    <th className="px-4 py-3 font-semibold">Score</th>
-                    <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                    <th className="w-10 border-b border-border/70 px-3 py-3">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all candidates on this page"
+                        checked={pageCandidates.length > 0 && pageCandidates.every((candidate) => selectedCandidateIds.includes(candidate.applicationId))}
+                        onChange={(event) => {
+                          const pageIds = pageCandidates.map((candidate) => candidate.applicationId)
+                          setSelectedCandidateIds((current) => event.target.checked
+                            ? Array.from(new Set([...current, ...pageIds]))
+                            : current.filter((id) => !pageIds.includes(id)))
+                        }}
+                      />
+                    </th>
+                    {TABLE_COLUMNS.filter(([key]) => columnVisibility[key]).map(([key, label]) => (
+                      <th
+                        key={key}
+                        className="min-w-[100px] resize-x overflow-auto whitespace-nowrap border-b border-border/70 px-3 py-3 font-semibold"
+                        style={{ resize: 'horizontal' }}
+                      >
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1.5"
+                          onClick={() => {
+                            if (sortKey === key) setSortDirection((direction) => direction === 'asc' ? 'desc' : 'asc')
+                            else {
+                              setSortKey(key)
+                              setSortDirection('asc')
+                            }
+                          }}
+                        >
+                          {label}
+                          {sortKey === key
+                            ? sortDirection === 'asc' ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />
+                            : <ArrowUpDown className="h-3 w-3 opacity-40" />}
+                        </button>
+                      </th>
+                    ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {filteredCandidates.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="px-4 py-10 text-center text-muted-foreground">
-                        No matching candidates found for current filters.
+                  {candidateResults.length === 0 ? (
+                    <tr><td colSpan={Object.values(columnVisibility).filter(Boolean).length + 1} className="px-4 py-10 text-center text-muted-foreground">No matching candidates found for current filters.</td></tr>
+                  ) : pageCandidates.map((candidate) => (
+                    <tr
+                      key={candidate.applicationId}
+                      tabIndex={0}
+                      aria-label={`Open ${candidate.fullName} application`}
+                      onClick={() => {
+                        setCandidateProfileTab('overview')
+                        setCandidateNoteDraft('')
+                        setSelectedCandidate(candidate)
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.target instanceof HTMLInputElement) return
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          setCandidateProfileTab('overview')
+                          setCandidateNoteDraft('')
+                          setSelectedCandidate(candidate)
+                        }
+                      }}
+                      className="cursor-pointer transition-colors hover:bg-blue-50/80 focus-visible:bg-blue-50 focus-visible:outline-none"
+                    >
+                      <td className="w-10 px-3 py-3.5" onClick={(event) => event.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${candidate.fullName}`}
+                          checked={selectedCandidateIds.includes(candidate.applicationId)}
+                          onChange={(event) => {
+                            setSelectedCandidateIds((current) => event.target.checked
+                              ? [...current, candidate.applicationId]
+                              : current.filter((id) => id !== candidate.applicationId))
+                          }}
+                        />
                       </td>
+                      {TABLE_COLUMNS.filter(([key]) => columnVisibility[key]).map(([key]) => (
+                        <td key={key} className="max-w-[260px] px-3 py-3.5 text-slate-700">
+                          {renderCandidateCell(candidate, key)}
+                        </td>
+                      ))}
                     </tr>
-                  ) : (
-                    filteredCandidates.map((c) => {
-                      const score = scoreCandidate(c)
-                      return (
-                      <tr key={c.applicationId} className="hover:bg-muted/30 transition-colors">
-                        <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-3">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                c.photoUrl &&
-                                setPreviewPhoto({ name: c.fullName, url: c.photoUrl })
-                              }
-                              className="h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-border bg-muted"
-                              title="View Candidate Photo"
-                            >
-                              {c.photoUrl ? (
-                                <img
-                                  src={c.photoUrl}
-                                  alt={c.fullName}
-                                  className="h-full w-full object-cover"
-                                />
-                              ) : (
-                                <ImageIcon className="h-4 w-4 m-auto text-muted-foreground" />
-                              )}
-                            </button>
-                            <div>
-                              <p className="font-semibold text-foreground">{c.fullName}</p>
-                              <p className="text-xs text-muted-foreground">{c.email}</p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <span className="font-mono text-xs font-semibold text-[#3B82F6]">
-                            {c.applicationId}
-                          </span>
-                          <p className="text-[11px] text-muted-foreground">
-                            {formatDateReadable(c.timestamp)}
-                          </p>
-                          <Badge variant="secondary" className="mt-1">{c.status}</Badge>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <p className="font-medium text-foreground">{c.collegeName}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {c.degree} • CGPA {c.cgpa} • 10th {c.tenthPercentage || 0}% • 12th {c.twelfthPercentage || 0}% • MPE {c.mpeCutOff || 0}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <Badge variant="default">{c.preferredDomain}</Badge>
-                          <p className="mt-1 text-xs text-muted-foreground">
-                            {c.preferredWorkMode} • {c.problemSolvingRating}
-                          </p>
-                        </td>
-                        <td className="px-4 py-3.5 max-w-[220px]">
-                          <div className="flex flex-wrap gap-1">
-                            {c.programmingLanguages.slice(0, 3).map((lang) => (
-                              <span
-                                key={lang}
-                                className="rounded bg-secondary px-1.5 py-0.5 text-[11px] font-medium"
-                              >
-                                {lang}
-                              </span>
-                            ))}
-                            {c.allSkills.length > 3 && (
-                              <span className="text-[11px] text-muted-foreground">
-                                +{c.allSkills.length - 3}
-                              </span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5">
-                          <div className="flex items-center gap-2">
-                            <span className="font-display text-lg font-bold">{score.overall}</span>
-                            <span className="text-xs text-muted-foreground">/100</span>
-                          </div>
-                          {meetsShortlistCriteria(c) && (
-                            <Badge variant="emerald" className="mt-1">Potential shortlist</Badge>
-                          )}
-                        </td>
-                        <td className="px-4 py-3.5 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            {c.resumeUrl && (
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                onClick={() => setPreviewResumeUrl(c.resumeUrl)}
-                                title="View Resume"
-                              >
-                                <FileText className="h-3.5 w-3.5" />
-                                Resume
-                              </Button>
-                            )}
-                            <Button
-                              type="button"
-                              variant="secondary"
-                              size="sm"
-                              onClick={() => {
-                                setCandidateProfileTab('overview')
-                                setSelectedCandidate(c)
-                              }}
-                            >
-                              <Eye className="h-3.5 w-3.5" />
-                              Profile
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    )})
-                  )}
+                  ))}
                 </tbody>
               </table>
+            </div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs text-muted-foreground">
+                Showing {candidateResults.length ? (currentPage - 1) * pageSize + 1 : 0}–{Math.min(currentPage * pageSize, candidateResults.length)} of {candidateResults.length} candidates · select a row for details
+              </p>
+              <div className="flex items-center gap-2">
+                <Button type="button" size="sm" variant="outline" aria-label="Previous page" disabled={currentPage <= 1} onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}><ChevronLeft className="h-4 w-4" />Previous</Button>
+                <span className="min-w-20 text-center text-xs">Page {currentPage} of {pageCount}</span>
+                <Button type="button" size="sm" variant="outline" aria-label="Next page" disabled={currentPage >= pageCount} onClick={() => setCurrentPage((page) => Math.min(pageCount, page + 1))}>Next<ChevronRight className="h-4 w-4" /></Button>
+              </div>
             </div>
           </div>
           )}
@@ -1824,7 +2506,7 @@ export function RecruiterDashboardPage() {
         open={Boolean(selectedCandidate)}
         onOpenChange={() => setSelectedCandidate(null)}
       >
-        <DialogContent className="max-h-[90vh] max-w-4xl overflow-y-auto">
+        <DialogContent className="fixed inset-y-0 right-0 left-auto top-0 h-screen max-h-screen w-full max-w-3xl translate-x-0 translate-y-0 overflow-y-auto rounded-none rounded-l-2xl sm:max-w-4xl">
           {selectedCandidate && (
             <>
               <DialogHeader>
@@ -1860,6 +2542,8 @@ export function RecruiterDashboardPage() {
                     ['experience', 'Experience'],
                     ['activities', 'Activities'],
                     ['documents', 'Documents'],
+                    ['review', 'Review Notes'],
+                    ['history', 'Application History'],
                   ] as const).map(([tab, label]) => (
                     <button
                       key={tab}
@@ -1883,15 +2567,82 @@ export function RecruiterDashboardPage() {
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                       {[
                         { label: 'Candidate score', value: `${scoreCandidate(selectedCandidate).overall}/100` },
-                        { label: 'Application status', value: selectedCandidate.status },
+                        { label: 'Application status', value: getCandidateStatus(selectedCandidate) },
                         { label: 'Location', value: `${selectedCandidate.city}, ${selectedCandidate.state}` },
                         { label: 'Experience', value: selectedCandidate.internships.length + selectedCandidate.workExperiences.length ? 'Experienced' : 'Fresher' },
+                        {
+                          label: 'Score percentile',
+                          value: candidates.length
+                            ? `${Math.round((candidates.filter((candidate) => scoreCandidate(candidate).overall <= scoreCandidate(selectedCandidate).overall).length / candidates.length) * 100)}th`
+                            : '—',
+                        },
                       ].map((item) => (
                         <div key={item.label} className="rounded-xl border border-border/70 bg-muted/25 p-4">
                           <p className="text-xs text-muted-foreground">{item.label}</p>
                           <p className="mt-1 font-semibold">{item.value}</p>
                         </div>
                       ))}
+                    </div>
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+                      <p className="text-xs font-semibold text-blue-900">Personal details available in the recruiter summary</p>
+                      <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+                      <p><span className="text-muted-foreground">Gender:</span> {selectedCandidate.gender || 'Not provided'}</p>
+                      <p><span className="text-muted-foreground">Email:</span> {selectedCandidate.email}</p>
+                      <p><span className="text-muted-foreground">Mobile:</span> {selectedCandidate.mobileNumber}</p>
+                      <p><span className="text-muted-foreground">Location:</span> {[selectedCandidate.city, selectedCandidate.state, selectedCandidate.country].filter(Boolean).join(', ')}</p>
+                      <p><span className="text-muted-foreground">LinkedIn:</span> {selectedCandidate.linkedinUrl || 'Not provided'}</p>
+                      <p><span className="text-muted-foreground">GitHub:</span> {selectedCandidate.githubUrl || 'Not provided'}</p>
+                      </div>
+                      <p className="mt-3 text-[11px] text-blue-800">Full address, birth date, university, and uploaded form fields are not returned by the recruiter summary API.</p>
+                    </div>
+                    <div className="rounded-xl border border-border/70 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h4 className="font-semibold">Quick actions</h4>
+                        <p className="mt-1 text-[11px] text-muted-foreground">Recruiter-only status and notes are stored in this browser, not in the application backend.</p>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Button type="button" size="sm" onClick={() => updateCandidateStatus(selectedCandidate, 'Shortlisted')}>Shortlist</Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => updateCandidateStatus(selectedCandidate, 'Rejected')}>Reject</Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => updateCandidateStatus(selectedCandidate, 'On Hold')}>Hold</Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => updateCandidateStatus(selectedCandidate, 'Interview Scheduled')}>Interview</Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => updateCandidateStatus(selectedCandidate, 'Selected')}>Select</Button>
+                        <Button type="button" size="sm" variant="outline" onClick={() => updateCandidateStatus(selectedCandidate, 'Review Pending')}>Mark for review</Button>
+                        <a href={`mailto:${encodeURIComponent(selectedCandidate.email)}`}><Button type="button" size="sm" variant="outline"><Mail className="h-4 w-4" />Email candidate</Button></a>
+                        {selectedCandidate.resumeUrl && (
+                          <>
+                            <Button type="button" size="sm" variant="outline" onClick={() => setPreviewResumeUrl(selectedCandidate.resumeUrl)}><Eye className="h-4 w-4" />View resume</Button>
+                            <a href={selectedCandidate.resumeUrl} target="_blank" rel="noreferrer" download><Button type="button" size="sm" variant="outline"><Download className="h-4 w-4" />Download resume</Button></a>
+                          </>
+                        )}
+                        {selectedCandidate.generatedPdfUrl && (
+                          <>
+                            <a href={selectedCandidate.generatedPdfUrl} target="_blank" rel="noreferrer"><Button type="button" size="sm" variant="outline"><Eye className="h-4 w-4" />View candidate PDF</Button></a>
+                            <a href={selectedCandidate.generatedPdfUrl} target="_blank" rel="noreferrer" download><Button type="button" size="sm" variant="outline"><Download className="h-4 w-4" />Download PDF</Button></a>
+                          </>
+                        )}
+                      </div>
+                      </div>
+                      <div className="mt-4 flex flex-wrap items-center gap-1">
+                      <span className="mr-2 text-xs font-medium text-muted-foreground">Recruiter rating</span>
+                      {[1, 2, 3, 4, 5].map((rating) => (
+                        <button key={rating} type="button" aria-label={`Rate ${rating} out of 5`} onClick={() => rateCandidate(rating)}>
+                          <Star className={`h-5 w-5 ${rating <= (adminCandidateRecords[selectedCandidate.applicationId]?.rating || 0) ? 'fill-amber-400 text-amber-400' : 'text-muted-foreground'}`} />
+                        </button>
+                      ))}
+                      </div>
+                      <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                      <textarea
+                        value={candidateNoteDraft}
+                        onChange={(event) => setCandidateNoteDraft(event.target.value)}
+                        placeholder="Add a private recruiter note..."
+                        rows={2}
+                        className="min-h-16 flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                      />
+                      <Button type="button" className="self-end" disabled={!candidateNoteDraft.trim()} onClick={addCandidateNote}>
+                        <MessageSquare className="h-4 w-4" />Add note
+                      </Button>
+                      </div>
                     </div>
                     <div className="rounded-xl border border-border/70 p-4">
                       <div className="flex items-center justify-between gap-3">
@@ -1958,6 +2709,7 @@ export function RecruiterDashboardPage() {
                         ))}
                       </div>
                     </div>
+                    <p className="text-xs text-muted-foreground">Certification details are not included in the recruiter summary API response.</p>
                     <div>
                       <h4 className="mb-2 text-sm font-semibold">All listed skills</h4>
                       <div className="flex flex-wrap gap-1.5">
@@ -2051,6 +2803,7 @@ export function RecruiterDashboardPage() {
                         <span className="mt-1 block text-xs text-muted-foreground">Open photo preview</span>
                       </button>
                     )}
+
                     {selectedCandidate.resumeUrl && (
                       <button
                         type="button"
@@ -2075,6 +2828,54 @@ export function RecruiterDashboardPage() {
                     {!selectedCandidate.photoUrl && !selectedCandidate.resumeUrl && !selectedCandidate.generatedPdfUrl && (
                       <p className="sm:col-span-2 py-8 text-center text-sm text-muted-foreground">No document links returned.</p>
                     )}
+                  </div>
+                )}
+
+                {candidateProfileTab === 'review' && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 p-4">
+                      <div>
+                        <h4 className="font-semibold">Current local review status</h4>
+                        <p className="text-xs text-muted-foreground">This is a browser-local annotation; it does not change the submitted application.</p>
+                      </div>
+                      <Select value={getCandidateStatus(selectedCandidate)} onValueChange={(status) => updateCandidateStatus(selectedCandidate, status)}>
+                        <SelectTrigger className="w-52"><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          {ADMIN_STATUSES.map((status) => <SelectItem key={status} value={status}>{status}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {(adminCandidateRecords[selectedCandidate.applicationId]?.notes || []).slice().reverse().map((note, index) => (
+                      <article key={`${index}-${note}`} className="rounded-xl border border-border/70 p-4">
+                        <div className="flex items-center justify-between text-xs text-muted-foreground">
+                          <span>Recruiter note</span>
+                          <span>{formatDateReadable(adminCandidateRecords[selectedCandidate.applicationId]?.history.filter((event) => event.type === 'note').slice().reverse()[index]?.timestamp || '')}</span>
+                        </div>
+                        <p className="mt-2 whitespace-pre-wrap text-sm">{note}</p>
+                      </article>
+                    ))}
+                    {(adminCandidateRecords[selectedCandidate.applicationId]?.notes || []).length === 0 && (
+                      <p className="rounded-xl border border-dashed border-border p-8 text-center text-sm text-muted-foreground">No local recruiter notes yet.</p>
+                    )}
+                  </div>
+                )}
+
+                {candidateProfileTab === 'history' && (
+                  <div className="space-y-3">
+                    <p className="text-xs text-muted-foreground">Submission time is from the recruiter API. Other actions below are only the review history saved in this browser.</p>
+                    <article className="rounded-xl border border-border/70 p-4">
+                      <p className="font-medium">Application submitted</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{formatDateReadable(selectedCandidate.timestamp)}</p>
+                    </article>
+                    {(adminCandidateRecords[selectedCandidate.applicationId]?.history || []).slice().reverse().map((event, index) => (
+                      <article key={`${index}-${event.timestamp}`} className="flex items-start justify-between gap-3 rounded-xl border border-border/70 p-4">
+                        <div>
+                          <p className="font-medium capitalize">{event.type === 'status' ? 'Status changed' : event.type === 'rating' ? 'Candidate rated' : 'Recruiter note added'}</p>
+                          <p className="mt-1 whitespace-pre-wrap text-sm text-muted-foreground">{event.value}</p>
+                        </div>
+                        <time className="shrink-0 text-xs text-muted-foreground">{formatDateReadable(event.timestamp)}</time>
+                      </article>
+                    ))}
                   </div>
                 )}
               </div>
