@@ -16,6 +16,7 @@ var CONFIG = {
   PHOTO_FOLDER_NAME: 'TRUSTGRID_AI_2028_Photos',
   RESUME_FOLDER_NAME: 'TRUSTGRID_AI_2028_Resumes',
   GENERATED_PDF_FOLDER_NAME: 'TRUSTGRID_AI_2028_Candidate_PDFs',
+  MAX_UNDERTAKING_PDF_BYTES: 2 * 1024 * 1024,
   PROGRAM_NAME: 'TRUSTGRID.AI SDE/FDE Skill Acceleration Internship 2028',
   POSITION: 'College Graduate Engineering Trainee (GET) - G3',
   ADMIN_API_KEY: 'TGAI-ADMIN-2028', // Match VITE_RECRUITER_ACCESS_KEY
@@ -267,6 +268,7 @@ function doPost(e) {
     if (validationError) {
       return jsonResponse({ success: false, message: validationError });
     }
+    var undertakingPdfBlob = createUndertakingPdfBlob_(payload.files.undertakingPdf);
 
     var email = String(payload.personalDetails.email).trim().toLowerCase();
     var phone = normalizePhone_(payload.personalDetails.mobileNumber);
@@ -328,6 +330,7 @@ function doPost(e) {
     // 6. Generate collision-free Application ID: TGAI-GETG3-2028-XXXXX
     var applicationId = body.draftApplicationId || generateUniqueId_(existingRows);
     var timestamp = new Date().toISOString();
+    undertakingPdfBlob.setName(applicationId + '_Undertaking-Agreement.pdf');
 
     // 6b. Generate & save Candidate Application PDF in Google Drive
     var candidatePdf = generateAndSaveCandidatePdf_(
@@ -384,7 +387,7 @@ function doPost(e) {
       ? appBaseUrl + '/success?id=' + encodeURIComponent(applicationId)
       : candidatePdf.previewUrl;
 
-    // 8. Send HTML Confirmation Email to Candidate with Generated PDF attached
+    // 8. Email the candidate the application and accepted undertaking PDFs
     sendConfirmationEmail_({
       to: email,
       candidateName: escapeHtml_(payload.personalDetails.fullName),
@@ -393,10 +396,11 @@ function doPost(e) {
       downloadPdfUrl: candidatePdf.downloadUrl,
       viewAppUrl: viewAppUrl,
       pdfBlob: candidatePdf.blob,
+      undertakingPdfBlob: undertakingPdfBlob,
       payload: payload,
     });
 
-    // 9. Send Full Registration Details + Attached Resume & Candidate PDF to Recruiters
+    // 9. Send full registration details and PDF attachments to recruiters
     sendAdminNotificationEmail_(
       applicationId,
       timestamp,
@@ -406,7 +410,8 @@ function doPost(e) {
       candidatePdf.downloadUrl,
       viewAppUrl,
       resumeUpload.blob,
-      candidatePdf.blob
+      candidatePdf.blob,
+      undertakingPdfBlob
     );
 
     return jsonResponse({
@@ -441,6 +446,7 @@ function validatePayload_(payload) {
   var projects = payload.projects || [];
   var d = payload.declaration || {};
   var files = payload.files || {};
+  var undertakingPdf = files.undertakingPdf || {};
 
   var name = String(p.fullName || '').trim();
   if (name.length < 3 || name.length > 80 || !/^[A-Za-z]+(?: [A-Za-z]+)*$/.test(name)) {
@@ -529,6 +535,13 @@ function validatePayload_(payload) {
   ) {
     return 'Undertaking acceptance, declaration acceptance, and digital signature are mandatory.';
   }
+  if (
+    undertakingPdf.mimeType !== 'application/pdf' ||
+    typeof undertakingPdf.base64 !== 'string' ||
+    !undertakingPdf.base64
+  ) {
+    return 'A signed Undertaking Agreement PDF is required.';
+  }
 
   if (!files.photo || !files.photo.base64) {
     return 'Candidate photo upload is required.';
@@ -608,6 +621,25 @@ function uploadFileToDrive_(fileObj, folderName, prefix, allowedMimes, maxBytes,
     downloadUrl: 'https://drive.google.com/uc?export=download&id=' + driveFile.getId(),
     blob: blob,
   };
+}
+
+function createUndertakingPdfBlob_(fileObj) {
+  var maxBytes = CONFIG.MAX_UNDERTAKING_PDF_BYTES;
+  if (!fileObj || fileObj.mimeType !== 'application/pdf' || typeof fileObj.base64 !== 'string') {
+    throw new Error('A signed Undertaking Agreement PDF is required.');
+  }
+  if (fileObj.base64.length > Math.ceil(maxBytes * 4 / 3)) {
+    throw new Error('Undertaking Agreement PDF exceeds the maximum allowed size.');
+  }
+
+  var bytes = Utilities.base64Decode(fileObj.base64);
+  if (bytes.length > maxBytes) {
+    throw new Error('Undertaking Agreement PDF exceeds the maximum allowed size.');
+  }
+  if (bytes.length < 4 || String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3]) !== '%PDF') {
+    throw new Error('Invalid Undertaking Agreement PDF file signature.');
+  }
+  return Utilities.newBlob(bytes, 'application/pdf', 'Undertaking-Agreement.pdf');
 }
 
 function generateAndSaveCandidatePdf_(applicationId, timestamp, payload, photoUrl, resumeUrl) {
@@ -1304,7 +1336,7 @@ function sendConfirmationEmail_(info) {
     '<div style="font-size:20px;font-weight:800;color:#2563EB;font-family:monospace;">' + info.applicationId + '</div>' +
     '<div style="font-size:12px;color:#059669;margin-top:6px;">Submitted on ' + formattedDate + '</div>' +
     '</div>' +
-    '<p style="margin:0 0 20px;font-size:14px;color:#334155;">Please find your application acknowledgement attached.</p>' +
+    '<p style="margin:0 0 20px;font-size:14px;color:#334155;">Please find your application acknowledgement and personalized accepted Undertaking Agreement PDF attached.</p>' +
     buildSubmissionDetailsTable_(info.payload || {}, info.applicationId) +
     '<div style="margin-bottom:24px;">' +
     '<a href="' + info.downloadPdfUrl + '" style="display:inline-block;background:#2563EB;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:13px;padding:11px 18px;border-radius:10px;margin-right:10px;margin-bottom:8px;">Download Application PDF</a>' +
@@ -1324,7 +1356,7 @@ function sendConfirmationEmail_(info) {
     htmlBody: htmlBody,
     name: 'TRUSTGRID.AI Talent Engineering',
     replyTo: 'webadmin.trustgrid.ai@gmail.com',
-    attachments: info.pdfBlob ? [info.pdfBlob] : [],
+    attachments: [info.pdfBlob, info.undertakingPdfBlob].filter(function (blob) { return Boolean(blob); }),
   });
 }
 
@@ -1337,7 +1369,8 @@ function sendAdminNotificationEmail_(
   pdfDownloadUrl,
   viewAppUrl,
   resumeBlob,
-  candidatePdfBlob
+  candidatePdfBlob,
+  undertakingPdfBlob
 ) {
   var p = payload.personalDetails || {};
   var a = payload.academicDetails || {};
@@ -1374,6 +1407,7 @@ function sendAdminNotificationEmail_(
     '<tr><td style="padding:7px 0;color:#64748B;">Photo URL</td><td style="padding:7px 0;"><a href="' + photoUrl + '">View Candidate Photo</a></td></tr>' +
     '</table>' +
     buildSubmissionDetailsTable_(payload, applicationId) +
+    '<p style="font-size:12px;color:#475569;">Attached: candidate resume, application PDF, and personalized accepted Undertaking Agreement PDF.</p>' +
     '<div style="padding-top:12px;border-top:1px solid #E2E8F0;">' +
     '<a href="' + viewAppUrl + '" style="display:inline-block;background:#0F172A;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:12px;padding:10px 16px;border-radius:8px;margin-right:8px;margin-bottom:8px;">View Application</a>' +
     '<a href="' + resumeDownloadUrl + '" style="display:inline-block;background:#2563EB;color:#FFFFFF;text-decoration:none;font-weight:600;font-size:12px;padding:10px 16px;border-radius:8px;margin-right:8px;margin-bottom:8px;">Download Resume</a>' +
@@ -1386,6 +1420,7 @@ function sendAdminNotificationEmail_(
   var attachments = [];
   if (resumeBlob) attachments.push(resumeBlob);
   if (candidatePdfBlob) attachments.push(candidatePdfBlob);
+  if (undertakingPdfBlob) attachments.push(undertakingPdfBlob);
 
   MailApp.sendEmail({
     to: CONFIG.ADMIN_NOTIFICATION_EMAILS.join(','),

@@ -1,6 +1,9 @@
 import { PROGRAM_INFO } from '@/lib/constants'
 import { normalizePhone, sanitizeText } from '@/lib/utils'
-import { generateCandidateApplicationPdfBase64 } from '@/services/pdfGenerator'
+import {
+  generateCandidateApplicationPdfBase64,
+  generateUndertakingAgreementPdfBase64,
+} from '@/services/pdfGenerator'
 import {
   ApplicationFormValues,
   ExtraCurricularDetails,
@@ -116,7 +119,8 @@ export async function createApplicationDraft(details: {
 
 function sanitizePayload(
   values: ApplicationFormValues,
-  generatedPdfBase64?: string
+  generatedPdfBase64: string | undefined,
+  undertakingPdfBase64: string
 ) {
   const extra = values.extraCurricular || {}
   const sanitizedExtra: ExtraCurricularDetails = {
@@ -278,6 +282,11 @@ function sanitizePayload(
             base64: generatedPdfBase64,
           }
         : null,
+      undertakingPdf: {
+        fileName: 'Undertaking-Agreement.pdf',
+        mimeType: 'application/pdf',
+        base64: undertakingPdfBase64,
+      },
     },
   }
 }
@@ -316,7 +325,19 @@ export async function submitApplication(
     generatedPdfBase64 = undefined
   }
 
-  const sanitized = sanitizePayload(values, generatedPdfBase64)
+  let undertakingPdfBase64: string
+  try {
+    undertakingPdfBase64 = generateUndertakingAgreementPdfBase64(
+      values,
+      preAssignedId,
+      submissionTimestamp
+    )
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'Unknown PDF generation error.'
+    throw new Error(`Unable to generate your signed Undertaking Agreement PDF. ${reason}`)
+  }
+
+  const sanitized = sanitizePayload(values, generatedPdfBase64, undertakingPdfBase64)
 
   // Live Google Apps Script submission when configured
   if (isLiveBackendConfigured() && SCRIPT_URL) {

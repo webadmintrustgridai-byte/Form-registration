@@ -26,7 +26,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useBranding } from '@/lib/branding'
-import { downloadAcknowledgementPdf } from '@/services/pdfGenerator'
+import {
+  downloadAcknowledgementPdf,
+  downloadUndertakingAgreementPdf,
+} from '@/services/pdfGenerator'
 
 const LAST_SUBMISSION_KEY = 'trustgrid_last_submission_v1'
 
@@ -151,8 +154,9 @@ export function SuccessPage() {
             <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 text-xs sm:text-sm text-emerald-950">
               <MailCheck className="h-5 w-5 text-[#10B981] shrink-0 mt-0.5" />
               <p>
-                A confirmation email has been sent to your registered email address and a copy has
-                been sent to the TRUSTGRID.AI recruitment team.
+                {displayData.mode === 'live'
+                  ? 'A confirmation email with your application details and accepted Undertaking Agreement PDF has been sent to your registered email address and the TRUSTGRID.AI recruitment team.'
+                  : 'This is a demo submission: no emails were sent. Download your application and accepted Undertaking Agreement PDFs below.'}
               </p>
             </div>
 
@@ -166,6 +170,23 @@ export function SuccessPage() {
                 <Download className="h-4 w-4" />
                 Download Application PDF
               </Button>
+              {snap && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    downloadUndertakingAgreementPdf(
+                      snap,
+                      displayData.applicationId,
+                      displayData.timestamp
+                    )
+                  }
+                  className="gap-2"
+                >
+                  <Download className="h-4 w-4" />
+                  Download Undertaking PDF
+                </Button>
+              )}
               <Button
                 type="button"
                 variant="outline"

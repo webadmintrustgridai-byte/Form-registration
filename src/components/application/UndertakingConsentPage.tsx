@@ -15,6 +15,11 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { cn } from '@/lib/utils'
+import {
+  DATA_USAGE_PURPOSES,
+  EVALUATION_STAGES,
+  UNDERTAKING_CLAUSES,
+} from '@/lib/undertaking'
 
 interface UndertakingConsentPageProps {
   form: UseFormReturn<ApplicationFormValues>
@@ -22,24 +27,6 @@ interface UndertakingConsentPageProps {
   onAccept: () => void
   onBack: () => void
 }
-
-const EVALUATION_STAGES = [
-  'Video Interviews',
-  'Technical Assessments',
-  'Aptitude Tests',
-  'Psychometric Assessments',
-  'Personality Assessments',
-  'Situational Judgment Tests',
-  'Stress and Behavioral Tests',
-]
-
-const DATA_USAGE_PURPOSES = [
-  'Internship opportunities',
-  'Project assignments',
-  'Client engagements',
-  'Placement opportunities',
-  'Talent identification and development programs',
-]
 
 export function UndertakingConsentPage({
   form,
@@ -162,104 +149,20 @@ export function UndertakingConsentPage({
           Full Undertaking, Consent, Release and Indemnity Terms
         </p>
         <div className="max-h-72 overflow-y-auto rounded-2xl border border-border/80 bg-slate-50/60 p-4 sm:p-5 space-y-3.5 text-xs sm:text-sm text-muted-foreground leading-relaxed">
-          <div>
-            <h4 className="font-semibold text-foreground">1. Voluntary Participation</h4>
-            <p>
-              Participation in the Internship, Placement, Assessment, Training, Research, Project
-              Assignment, Talent Development, Innovation, Robotics, AI, Engineering, Management, or
-              Industry Programs conducted by TRUSTGRID.AI Innovation Private Limited, its
-              affiliates, clients, academic partners, and industry partners is entirely voluntary.
-            </p>
-          </div>
-          <div>
-            <h4 className="font-semibold text-foreground">2. Assessment and Evaluation Process</h4>
-            <p>
-              I agree to participate in the evaluation process for the internship, which may include
-              Video Interviews, Technical Assessments, Aptitude Tests, Psychometric Assessments,
-              Personality Assessments, Situational Judgment Tests, Stress and Behavioral Tests,
-              Group Discussions, Case Studies, Project-Based Evaluations, and Background
-              Verification. Successful completion of any stage does not guarantee selection,
-              internship, project assignment, employment, scholarship, or placement.
-            </p>
-          </div>
-          <div>
-            <h4 className="font-semibold text-foreground">
-              3. Data Collection and Processing Consent
-            </h4>
-            <p>
-              I provide explicit, informed, and unconditional consent to collect, store, process,
-              analyze, evaluate, and profile my Personal Information, Academic Records, Resume/CV,
-              Portfolio, Assessment Scores, Video/Audio Recordings, Interview Feedback, Psychometric
-              Reports, Project Submissions, and Preferences manually or through automated AI/ML and
-              talent management systems.
-            </p>
-          </div>
-          <div>
-            <h4 className="font-semibold text-foreground">
-              4. Authorization to Share Information
-            </h4>
-            <p>
-              I expressly authorize TRUSTGRID.AI Innovation Private Limited to share my profile,
-              assessment data, resume, evaluation reports, and project work with TRUSTGRID.AI Group
-              Companies, Client Organizations, Industry Partners, Academic Institutions, Research
-              Organizations, Placement Partners, Hiring Organizations, Project Teams, and Strategic
-              Partners solely for Internship, Placement, Employment, Project Assignments, Training,
-              Research, Talent Development, and Client Engagements.
-            </p>
-          </div>
-          <div>
-            <h4 className="font-semibold text-foreground">5. No Guarantee of Opportunity</h4>
-            <p>
-              Participation creates no obligation on TRUSTGRID.AI or its partners, clients, or
-              academic institutions to provide an internship, employment, stipend, or placement.
-            </p>
-          </div>
-          <div>
-            <h4 className="font-semibold text-foreground">
-              6. Confidentiality and Professional Conduct
-            </h4>
-            <p>
-              I agree to maintain strict confidentiality regarding any client information, IP,
-              research materials, source code, project documents, or trade secrets disclosed during
-              participation.
-            </p>
-          </div>
-          <div>
-            <h4 className="font-semibold text-foreground">7. Release of Liability</h4>
-            <p>
-              To the fullest extent permitted by law, I release and hold harmless TRUSTGRID.AI
-              Innovation Private Limited, its Directors, Employees, Advisors, RAMCO Group and
-              Associated Institutions (where applicable), Client Organizations, and Industry/Academic
-              Partners from claims or liabilities arising out of program participation.
-            </p>
-          </div>
-          <div>
-            <h4 className="font-semibold text-foreground">8. Indemnity</h4>
-            <p>
-              I agree to indemnify TRUSTGRID.AI Innovation Private Limited and its partners against
-              losses or proceedings arising from inaccurate information, legal/policy violations,
-              unauthorized disclosure of confidential information, or misconduct during
-              participation.
-            </p>
-          </div>
-          <div>
-            <h4 className="font-semibold text-foreground">9. Electronic Consent</h4>
-            <p>
-              Selecting &ldquo;I ACCEPT&rdquo; constitutes my legally valid electronic signature
-              with the same force and effect as a handwritten signature.
-            </p>
-          </div>
-          <div>
-            <h4 className="font-semibold text-foreground">10. Declaration</h4>
-            <p>
-              I declare that I have read and understood this agreement, all provided information is
-              accurate, and I voluntarily consent to data collection, processing, evaluation, and
-              sharing for the purposes stated above. I accept to participate in the evaluation
-              process for the internship.
-            </p>
-          </div>
+          {UNDERTAKING_CLAUSES.map((clause) => (
+            <div key={clause.title}>
+              <h4 className="font-semibold text-foreground">{clause.title}</h4>
+              <p>{clause.body}</p>
+            </div>
+          ))}
         </div>
       </div>
+
+      <p className="rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-xs leading-relaxed text-blue-900">
+        After you complete and submit your application, a personalized Undertaking Agreement PDF
+        with your application details and digital signature will be available to download and, when
+        online email delivery is enabled, sent to your registered email and the recruitment team.
+      </p>
 
       {/* Explicit Data Consent Checkbox */}
       <label className="flex items-start gap-3 rounded-2xl border border-border/80 bg-slate-50/80 p-4 cursor-pointer">

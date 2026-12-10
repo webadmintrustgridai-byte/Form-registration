@@ -1,5 +1,6 @@
 import { jsPDF } from 'jspdf'
 import { PROGRAM_INFO } from '@/lib/constants'
+import { UNDERTAKING_CLAUSES } from '@/lib/undertaking'
 import { formatDateReadable } from '@/lib/utils'
 import { ApplicationFormValues, SubmissionResult } from '@/types/application'
 
@@ -266,6 +267,124 @@ export async function buildCandidateApplicationPdf(
 
   addFooters(doc)
   return doc
+}
+
+export function buildUndertakingAgreementPdf(
+  values: ApplicationFormValues,
+  applicationId: string,
+  timestamp: string
+): jsPDF {
+  if (
+    values.undertakingAccepted !== true ||
+    values.declarationAccepted !== true ||
+    !values.digitalSignature.trim()
+  ) {
+    throw new Error('The accepted undertaking and digital signature are required to create this PDF.')
+  }
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
+  const pageWidth = doc.internal.pageSize.getWidth()
+  const margin = 16
+  const contentWidth = pageWidth - margin * 2
+  let y = 50
+
+  doc.setFillColor(15, 23, 42)
+  doc.rect(0, 0, pageWidth, 38, 'F')
+  doc.setFillColor(37, 99, 235)
+  doc.rect(0, 38, pageWidth, 2, 'F')
+  doc.setTextColor(255, 255, 255)
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(17)
+  doc.text('TRUSTGRID.AI', margin, 17)
+  doc.setFont('helvetica', 'normal')
+  doc.setFontSize(9)
+  doc.setTextColor(191, 219, 254)
+  doc.text(PROGRAM_INFO.programName, margin, 25)
+  doc.text(PROGRAM_INFO.position, margin, 31)
+
+  doc.setFont('helvetica', 'bold')
+  doc.setFontSize(14)
+  doc.setTextColor(15, 23, 42)
+  doc.text('CANDIDATE UNDERTAKING & CONSENT AGREEMENT', margin, y)
+  y += 9
+
+  const writeParagraph = (text: string, fontSize = 9, bold = false) => {
+    const lineHeight = 4.5
+    doc.setFont('helvetica', bold ? 'bold' : 'normal')
+    doc.setFontSize(fontSize)
+    doc.setTextColor(bold ? 15 : 51, bold ? 23 : 65, bold ? 42 : 85)
+    const lines = doc.splitTextToSize(text, contentWidth) as string[]
+    const height = Math.max(lineHeight, lines.length * lineHeight)
+    if (y + height > 273) {
+      doc.addPage()
+      y = 18
+    }
+    doc.text(lines, margin, y)
+    y += height + 2
+  }
+
+  const displayApplicationId = applicationId.includes('PENDING')
+    ? 'Assigned when the application is received'
+    : applicationId
+
+  writeParagraph(`Application ID: ${displayApplicationId}`, 9, true)
+  writeParagraph(`Candidate: ${values.fullName}`, 9, true)
+  writeParagraph(`Email: ${values.email}    Mobile: ${values.mobileNumber}`, 9)
+  writeParagraph(`Program: ${PROGRAM_INFO.programName}`, 9)
+  y += 2
+
+  UNDERTAKING_CLAUSES.forEach((clause) => {
+    writeParagraph(clause.title, 10, true)
+    writeParagraph(clause.body)
+  })
+
+  y += 3
+  writeParagraph('CANDIDATE ACCEPTANCE RECORD', 11, true)
+  writeParagraph('Decision: ACCEPTED', 9, true)
+  writeParagraph('Consent: Accepted for the evaluation process for the internship.', 9)
+  writeParagraph(`Digital signature: ${values.digitalSignature}`, 9, true)
+  writeParagraph(`Submission date: ${values.submissionDate}`, 9)
+  writeParagraph(
+    `Submission timestamp: ${formatDateReadable(timestamp)} (${new Date(timestamp).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    })})`,
+    9
+  )
+
+  const totalPages = doc.getNumberOfPages()
+  for (let page = 1; page <= totalPages; page++) {
+    doc.setPage(page)
+    doc.setDrawColor(226, 232, 240)
+    doc.line(margin, 280, pageWidth - margin, 280)
+    doc.setFont('helvetica', 'normal')
+    doc.setFontSize(8)
+    doc.setTextColor(100, 116, 139)
+    doc.text('TRUSTGRID.AI - Candidate Undertaking & Consent Agreement', margin, 286)
+    doc.text(`Page ${page} of ${totalPages}`, pageWidth - margin - 18, 286)
+  }
+
+  return doc
+}
+
+export function generateUndertakingAgreementPdfBase64(
+  values: ApplicationFormValues,
+  applicationId: string,
+  timestamp: string
+): string {
+  const dataUri = buildUndertakingAgreementPdf(values, applicationId, timestamp).output('datauristring')
+  const commaIndex = dataUri.indexOf(',')
+  if (commaIndex === -1) throw new Error('Could not encode the undertaking PDF.')
+  return dataUri.slice(commaIndex + 1)
+}
+
+export function downloadUndertakingAgreementPdf(
+  values: ApplicationFormValues,
+  applicationId: string,
+  timestamp: string
+): void {
+  const doc = buildUndertakingAgreementPdf(values, applicationId, timestamp)
+  doc.save(`${applicationId}-Undertaking-Agreement.pdf`)
 }
 
 export async function generateCandidateApplicationPdfBase64(
