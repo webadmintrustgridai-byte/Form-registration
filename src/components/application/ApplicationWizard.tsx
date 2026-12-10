@@ -749,7 +749,30 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
         />
       ) : (
         <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
-          <aside className="rounded-3xl bg-[#E0F2FE] p-4 sm:p-5 lg:sticky lg:top-24">
+          <aside className="rounded-3xl border border-blue-100 bg-gradient-to-br from-sky-50 via-[#E0F2FE] to-white p-4 shadow-sm sm:p-5 lg:sticky lg:top-24">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center rounded-full bg-gradient-to-r from-blue-600 via-cyan-500 to-emerald-500 px-3 py-1 text-[10px] font-bold uppercase tracking-[0.14em] text-white shadow-sm">
+                Application Journey
+              </span>
+              <span className="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-blue-700">
+                Step {currentStep}/{WIZARD_STEPS.length}
+              </span>
+            </div>
+            <div className="mb-4 flex gap-1" aria-hidden="true">
+              {sectionStatuses.map((status, index) => (
+                <span
+                  key={index}
+                  className={cn(
+                    'h-1.5 flex-1 rounded-full transition-colors',
+                    status === 'Complete'
+                      ? 'bg-emerald-400'
+                      : index + 1 === currentStep
+                        ? 'bg-gradient-to-r from-blue-500 to-cyan-400 shadow-sm'
+                        : 'bg-white/90'
+                  )}
+                />
+              ))}
+            </div>
             <div className="space-y-4 border-b border-blue-200 pb-5">
               <div className="flex items-center gap-3">
                 <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border border-blue-200 bg-white">
