@@ -7,14 +7,18 @@ import {
   CheckCircle2,
   ClipboardCheck,
   FileText,
+  Loader2,
   ShieldCheck,
   XCircle,
 } from 'lucide-react'
 import { ApplicationFormValues } from '@/types/application'
+import { sendUndertakingAcceptanceEmail } from '@/services/api'
+import { BrandLogo } from '@/components/common/BrandLogo'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { cn } from '@/lib/utils'
+import { useBranding } from '@/lib/branding'
 import {
   DATA_USAGE_PURPOSES,
   EVALUATION_STAGES,
@@ -35,16 +39,44 @@ export function UndertakingConsentPage({
   onBack,
 }: UndertakingConsentPageProps) {
   const values = form.watch()
+  const { logoSrc } = useBranding()
   const [decision, setDecision] = useState<'accept' | 'reject' | null>(null)
   const [explicitConsentChecked, setExplicitConsentChecked] = useState(false)
+  const [isSendingEmail, setIsSendingEmail] = useState(false)
+  const [emailError, setEmailError] = useState<string | null>(null)
 
   const canProceed = decision === 'accept' && explicitConsentChecked
+
+  const handleAccept = async () => {
+    setEmailError(null)
+    if (!canProceed || isSendingEmail) return
+    setIsSendingEmail(true)
+    try {
+      await sendUndertakingAcceptanceEmail(
+        {
+          ...form.getValues(),
+          undertakingAccepted: true,
+          declarationAccepted: true,
+        },
+        draftApplicationId || undefined,
+        logoSrc
+      )
+      onAccept()
+    } catch (error) {
+      setEmailError(
+        error instanceof Error ? error.message : 'Unable to send the undertaking email. Please retry.'
+      )
+    } finally {
+      setIsSendingEmail(false)
+    }
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 rounded-3xl border border-border/80 bg-white p-6 shadow-sm sm:p-10">
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-border/70 pb-5">
         <div className="space-y-1.5">
+          <BrandLogo size="md" />
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="cyan" className="gap-1.5">
               <ShieldCheck className="h-3.5 w-3.5" />
@@ -60,14 +92,6 @@ export function UndertakingConsentPage({
             Candidate Undertaking &amp; Consent Agreement
           </h2>
           <p className="text-sm text-muted-foreground">
-            <a
-              href="http://trustgrid.ai/"
-              target="_blank"
-              rel="noreferrer"
-              className="font-semibold text-[#2563EB] hover:underline"
-            >
-              TRUSTGRID.AI
-            </a>{' '}
             Innovation Private Limited – Internship, Placement, Assessment and Talent Development
             Program
           </p>
@@ -159,9 +183,8 @@ export function UndertakingConsentPage({
       </div>
 
       <p className="rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-xs leading-relaxed text-blue-900">
-        After you complete and submit your application, a personalized Undertaking Agreement PDF
-        with your application details and digital signature will be available to download and, when
-        online email delivery is enabled, sent to your registered email and the recruitment team.
+        After accepting, we’ll email you a PDF copy of the undertaking. Once you complete and submit
+        your application, you’ll receive a separate final application confirmation email.
       </p>
 
       {/* Explicit Data Consent Checkbox */}
@@ -261,16 +284,31 @@ export function UndertakingConsentPage({
           Back to Initial Registration
         </Button>
 
+        {emailError && (
+          <p role="alert" className="w-full rounded-xl bg-destructive/10 p-3 text-sm text-destructive">
+            {emailError}
+          </p>
+        )}
+
         <Button
           type="button"
           size="lg"
           variant="emerald"
-          disabled={!canProceed}
-          onClick={onAccept}
+          disabled={!canProceed || isSendingEmail}
+          onClick={() => void handleAccept()}
           className="gap-2"
         >
-          Accept to Participate in Evaluation Process for Internship
-          <ArrowRight className="h-4 w-4" />
+          {isSendingEmail ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              Sending undertaking email...
+            </>
+          ) : (
+            <>
+              Accept to Participate in Evaluation Process for Internship
+              <ArrowRight className="h-4 w-4" />
+            </>
+          )}
         </Button>
       </div>
     </div>

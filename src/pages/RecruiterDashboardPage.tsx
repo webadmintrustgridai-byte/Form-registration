@@ -43,6 +43,7 @@ import {
   ShieldAlert,
   Sparkles,
   Star,
+  User,
   Users,
   X,
 } from 'lucide-react'
@@ -158,6 +159,13 @@ function loadCandidateAdminRecords(): Record<string, CandidateAdminRecord> {
   } catch {
     return {}
   }
+}
+
+function genderGroup(value: unknown): 'Female' | 'Male' | 'Other / undisclosed' {
+  const gender = String(value ?? '').trim().toLowerCase()
+  if (gender === 'female') return 'Female'
+  if (gender === 'male') return 'Male'
+  return 'Other / undisclosed'
 }
 
 export function RecruiterDashboardPage() {
@@ -513,7 +521,7 @@ export function RecruiterDashboardPage() {
       const matchesBranch = branchFilter === 'ALL' || c.branch === branchFilter
       const matchesYear =
         graduationYearFilter === 'ALL' || String(c.passingYear) === graduationYearFilter
-      const matchesGender = genderFilter === 'ALL' || c.gender === genderFilter
+      const matchesGender = genderFilter === 'ALL' || genderGroup(c.gender) === genderGroup(genderFilter)
       const submittedDate = new Date(c.timestamp)
       const dateKey = Number.isNaN(submittedDate.getTime())
         ? ''
@@ -788,7 +796,7 @@ export function RecruiterDashboardPage() {
     const candidateCountByDate = (predicate: (date: Date) => boolean) =>
       datedCandidates.filter(({ date }) => predicate(date)).length
     const genderCount = (value: string) =>
-      candidates.filter((candidate) => candidate.gender.toLowerCase() === value.toLowerCase()).length
+      candidates.filter((candidate) => genderGroup(candidate.gender) === genderGroup(value)).length
     const experienced = candidates.filter(
       (candidate) => candidate.internships.length + candidate.workExperiences.length > 0
     ).length
@@ -1487,7 +1495,7 @@ export function RecruiterDashboardPage() {
 
           {loading && activeView === 'overview' ? (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {Array.from({ length: 6 }).map((_, index) => <Skeleton key={index} className="h-36 rounded-2xl" />)}
+              {Array.from({ length: 8 }).map((_, index) => <Skeleton key={index} className="h-36 rounded-2xl" />)}
             </div>
           ) : !loading && activeView === 'overview' && (
             <section aria-label="Executive recruitment metrics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
@@ -1547,6 +1555,22 @@ export function RecruiterDashboardPage() {
                   trend: analytics.statusDistribution.map((status) => status.count),
                   icon: CalendarDays,
                   onClick: () => openCandidateSlice('status', 'Review Pending'),
+                },
+                {
+                  label: 'Female applicants',
+                  value: analytics.female,
+                  detail: `${candidates.length ? ((analytics.female / candidates.length) * 100).toFixed(1) : '0.0'}% of applicant pool`,
+                  trend: analytics.genderDistribution.map((group) => group.count),
+                  icon: User,
+                  onClick: () => openCandidateSlice('gender', 'Female'),
+                },
+                {
+                  label: 'Male applicants',
+                  value: analytics.male,
+                  detail: `${candidates.length ? ((analytics.male / candidates.length) * 100).toFixed(1) : '0.0'}% of applicant pool`,
+                  trend: analytics.genderDistribution.map((group) => group.count),
+                  icon: User,
+                  onClick: () => openCandidateSlice('gender', 'Male'),
                 },
               ].map(({ label, value, detail, trend, icon: Icon, onClick }) => {
                 const max = Math.max(1, ...trend)
@@ -2111,8 +2135,9 @@ export function RecruiterDashboardPage() {
                   <SelectTrigger><SelectValue placeholder="Gender" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="ALL">All Genders</SelectItem>
-                    {Array.from(new Set(candidates.map((candidate) => candidate.gender).filter(Boolean))).sort()
-                      .map((gender) => <SelectItem key={gender} value={gender}>{gender}</SelectItem>)}
+                    {analytics.genderDistribution.map(({ name, count }) => (
+                      <SelectItem key={name} value={name}>{name} ({count})</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
 

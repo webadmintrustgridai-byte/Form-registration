@@ -73,6 +73,63 @@ export async function createApplicationDraft(details: {
   return String(result.applicationId)
 }
 
+export async function sendUndertakingAcceptanceEmail(
+  values: ApplicationFormValues,
+  draftApplicationId: string | undefined,
+  logoSrc = '/trustgrid-logo.png'
+): Promise<void> {
+  if (!draftApplicationId) {
+    throw new Error('Your application draft is missing. Please restart the application.')
+  }
+  if (!isLiveBackendConfigured() || !SCRIPT_URL) {
+    throw new Error('Google Sheets is not configured. The undertaking email cannot be sent.')
+  }
+
+  const acceptedValues: ApplicationFormValues = {
+    ...values,
+    undertakingAccepted: true,
+    declarationAccepted: true,
+  }
+  const undertakingPdfBase64 = await generateUndertakingAgreementPdfBase64(
+    acceptedValues,
+    draftApplicationId,
+    new Date().toISOString(),
+    logoSrc
+  )
+
+  let response: Response
+  try {
+    response = await fetch(SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action: 'sendUndertakingEmail',
+        applicationId: draftApplicationId,
+        personalDetails: {
+          fullName: sanitizeText(values.fullName),
+          email: sanitizeText(values.email).toLowerCase(),
+          mobileNumber: normalizePhone(values.mobileNumber),
+        },
+        undertakingPdf: {
+          fileName: `${draftApplicationId}-Undertaking-Consent.pdf`,
+          mimeType: 'application/pdf',
+          base64: undertakingPdfBase64,
+        },
+      }),
+    })
+  } catch {
+    throw new Error('Unable to reach Google Sheets to send the undertaking email. Please retry.')
+  }
+
+  if (!response.ok) {
+    throw new Error(`Backend responded with status ${response.status}`)
+  }
+  const result = await response.json()
+  if (!result.success || result.emailStatus?.accepted !== true) {
+    throw new Error(result.message || 'The undertaking email request was not accepted.')
+  }
+}
+
 function sanitizePayload(
   values: ApplicationFormValues,
   generatedPdfBase64: string | undefined,
@@ -288,10 +345,11 @@ export async function submitApplication(
 
   let undertakingPdfBase64: string
   try {
-    undertakingPdfBase64 = generateUndertakingAgreementPdfBase64(
+    undertakingPdfBase64 = await generateUndertakingAgreementPdfBase64(
       values,
       preAssignedId,
-      submissionTimestamp
+      submissionTimestamp,
+      logoSrc
     )
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'Unknown PDF generation error.'

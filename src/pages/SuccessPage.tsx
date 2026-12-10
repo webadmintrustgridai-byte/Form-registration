@@ -144,38 +144,6 @@ export function SuccessPage() {
               </div>
             </div>
 
-            <div className="space-y-2 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 text-xs sm:text-sm text-blue-950">
-              <p className="flex items-start gap-3">
-                <CheckCircle2 className="h-5 w-5 text-blue-600 shrink-0 mt-0.5" />
-                <span>
-                  Your application was accepted by the live Google Sheets backend.
-                  {displayData.message ? ` ${displayData.message}` : ''}
-                </span>
-              </p>
-              <p className="flex items-start gap-3">
-                <MailCheck className="h-5 w-5 text-blue-600 shrink-0 mt-0.5" />
-                <span>
-                  Candidate email request:{' '}
-                  {displayData.emailStatus
-                    ? displayData.emailStatus.candidate.accepted
-                      ? 'accepted by Apps Script; inbox delivery is not verified.'
-                      : `failed${displayData.emailStatus.candidate.error ? `: ${displayData.emailStatus.candidate.error}` : '.'}`
-                    : 'status unavailable from this backend deployment; inbox delivery is not verified.'}
-                </span>
-              </p>
-              <p className="flex items-start gap-3">
-                <MailCheck className="h-5 w-5 text-blue-600 shrink-0 mt-0.5" />
-                <span>
-                  Recruiter email request:{' '}
-                  {displayData.emailStatus
-                    ? displayData.emailStatus.recruiters.accepted
-                      ? 'accepted by Apps Script; inbox delivery is not verified.'
-                      : `failed${displayData.emailStatus.recruiters.error ? `: ${displayData.emailStatus.recruiters.error}` : '.'}`
-                    : 'status unavailable from this backend deployment; inbox delivery is not verified.'}
-                </span>
-              </p>
-            </div>
-
             <div className="no-print flex flex-wrap items-center justify-center gap-3 pt-1">
               <Button
                 type="button"
@@ -191,10 +159,11 @@ export function SuccessPage() {
                   type="button"
                   variant="outline"
                   onClick={() =>
-                    downloadUndertakingAgreementPdf(
+                    void downloadUndertakingAgreementPdf(
                       snap,
                       displayData.applicationId,
-                      displayData.timestamp
+                      displayData.timestamp,
+                      logoSrc
                     )
                   }
                   className="gap-2"

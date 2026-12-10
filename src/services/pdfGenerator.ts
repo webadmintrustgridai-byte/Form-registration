@@ -18,7 +18,10 @@ async function loadImageAsPngDataUrl(src: string): Promise<string | null> {
           resolve(null)
           return
         }
-        ctx.drawImage(img, 0, 0, 128, 128)
+        const scale = Math.min(128 / img.width, 128 / img.height)
+        const width = img.width * scale
+        const height = img.height * scale
+        ctx.drawImage(img, (128 - width) / 2, (128 - height) / 2, width, height)
         resolve(canvas.toDataURL('image/png'))
       } catch {
         resolve(null)
@@ -269,17 +272,14 @@ export async function buildCandidateApplicationPdf(
   return doc
 }
 
-export function buildUndertakingAgreementPdf(
+export async function buildUndertakingAgreementPdf(
   values: ApplicationFormValues,
   applicationId: string,
-  timestamp: string
-): jsPDF {
-  if (
-    values.undertakingAccepted !== true ||
-    values.declarationAccepted !== true ||
-    !values.digitalSignature.trim()
-  ) {
-    throw new Error('The accepted undertaking and digital signature are required to create this PDF.')
+  timestamp: string,
+  logoSrc = '/trustgrid-logo.png'
+): Promise<jsPDF> {
+  if (values.undertakingAccepted !== true || values.declarationAccepted !== true) {
+    throw new Error('The accepted undertaking and consent are required to create this PDF.')
   }
 
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' })
@@ -292,15 +292,23 @@ export function buildUndertakingAgreementPdf(
   doc.rect(0, 0, pageWidth, 38, 'F')
   doc.setFillColor(37, 99, 235)
   doc.rect(0, 38, pageWidth, 2, 'F')
+  const logoPng = await loadImageAsPngDataUrl(logoSrc)
+  if (logoPng) {
+    doc.setFillColor(255, 255, 255)
+    doc.setDrawColor(226, 232, 240)
+    doc.roundedRect(margin, 5, 28, 28, 3, 3, 'FD')
+    doc.addImage(logoPng, 'PNG', margin + 1, 6, 26, 26)
+  }
+  const brandTextX = logoPng ? margin + 34 : margin
   doc.setTextColor(255, 255, 255)
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(17)
-  doc.text('TRUSTGRID.AI', margin, 17)
+  doc.text('TRUSTGRID.AI', brandTextX, 17)
   doc.setFont('helvetica', 'normal')
   doc.setFontSize(9)
   doc.setTextColor(191, 219, 254)
-  doc.text(PROGRAM_INFO.programName, margin, 25)
-  doc.text(PROGRAM_INFO.position, margin, 31)
+  doc.text(PROGRAM_INFO.programName, brandTextX, 25)
+  doc.text(PROGRAM_INFO.position, brandTextX, 31)
 
   doc.setFont('helvetica', 'bold')
   doc.setFontSize(14)
@@ -339,10 +347,21 @@ export function buildUndertakingAgreementPdf(
   })
 
   y += 3
-  writeParagraph('CANDIDATE ACCEPTANCE RECORD', 11, true)
+  const hasDigitalSignature = Boolean(values.digitalSignature.trim())
+  writeParagraph(
+    hasDigitalSignature ? 'CANDIDATE ACCEPTANCE RECORD' : 'CANDIDATE CONSENT ACKNOWLEDGMENT',
+    11,
+    true
+  )
   writeParagraph('Decision: ACCEPTED', 9, true)
   writeParagraph('Consent: Accepted for the evaluation process for the internship.', 9)
-  writeParagraph(`Digital signature: ${values.digitalSignature}`, 9, true)
+  writeParagraph(
+    `Digital signature: ${
+      hasDigitalSignature ? values.digitalSignature : 'Pending final application submission'
+    }`,
+    9,
+    true
+  )
   writeParagraph(`Submission date: ${values.submissionDate}`, 9)
   writeParagraph(
     `Submission timestamp: ${formatDateReadable(timestamp)} (${new Date(timestamp).toLocaleTimeString([], {
@@ -367,23 +386,26 @@ export function buildUndertakingAgreementPdf(
   return doc
 }
 
-export function generateUndertakingAgreementPdfBase64(
+export async function generateUndertakingAgreementPdfBase64(
   values: ApplicationFormValues,
   applicationId: string,
-  timestamp: string
-): string {
-  const dataUri = buildUndertakingAgreementPdf(values, applicationId, timestamp).output('datauristring')
+  timestamp: string,
+  logoSrc = '/trustgrid-logo.png'
+): Promise<string> {
+  const doc = await buildUndertakingAgreementPdf(values, applicationId, timestamp, logoSrc)
+  const dataUri = doc.output('datauristring')
   const commaIndex = dataUri.indexOf(',')
   if (commaIndex === -1) throw new Error('Could not encode the undertaking PDF.')
   return dataUri.slice(commaIndex + 1)
 }
 
-export function downloadUndertakingAgreementPdf(
+export async function downloadUndertakingAgreementPdf(
   values: ApplicationFormValues,
   applicationId: string,
-  timestamp: string
-): void {
-  const doc = buildUndertakingAgreementPdf(values, applicationId, timestamp)
+  timestamp: string,
+  logoSrc = '/trustgrid-logo.png'
+): Promise<void> {
+  const doc = await buildUndertakingAgreementPdf(values, applicationId, timestamp, logoSrc)
   doc.save(`${applicationId}-Undertaking-Agreement.pdf`)
 }
 

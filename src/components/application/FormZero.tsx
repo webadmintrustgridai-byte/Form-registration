@@ -17,9 +17,20 @@ export function FormZero({ form }: FormZeroProps) {
   return (
     <div className="mx-auto max-w-xl space-y-7">
       <div className="space-y-3 text-center sm:text-left">
-        <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-semibold text-[#2563EB]">
+        <div className="inline-flex items-center gap-2 rounded-full border border-blue-200 bg-gradient-to-r from-blue-50 via-cyan-50 to-emerald-50 px-3 py-1 text-xs font-semibold text-[#2563EB]">
           <Sparkles className="h-3.5 w-3.5" />
           Profile Onboarding • Step 1 of 2
+        </div>
+        <div
+          role="progressbar"
+          aria-label="Profile onboarding progress"
+          aria-valuemin={0}
+          aria-valuemax={2}
+          aria-valuenow={1}
+          className="flex gap-1.5"
+        >
+          <span className="h-1.5 flex-1 rounded-full bg-gradient-to-r from-blue-600 via-cyan-500 to-emerald-400" />
+          <span className="h-1.5 flex-1 rounded-full bg-slate-200 dark:bg-slate-700" />
         </div>
         <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-foreground">
           Let&apos;s Get Started
@@ -29,7 +40,11 @@ export function FormZero({ form }: FormZeroProps) {
         </p>
       </div>
 
-      <div className="space-y-5 rounded-2xl border border-slate-200/80 bg-slate-50/50 p-5 sm:p-6">
+      <div className="relative space-y-5 overflow-hidden rounded-2xl border border-slate-200/80 bg-slate-50/50 p-5 pt-6 dark:bg-card sm:p-6 sm:pt-7">
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-blue-600 via-cyan-400 to-emerald-400"
+        />
         <FieldWrapper
           label="Full Name"
           htmlFor="fullName"
