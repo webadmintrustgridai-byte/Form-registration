@@ -253,6 +253,64 @@ function doPost(e) {
       });
     }
 
+    if (action === 'sendUndertakingEmail') {
+      var details = body.personalDetails || {};
+      var applicationId = String(body.applicationId || '').trim();
+      var candidateName = String(details.fullName || '').trim();
+      var email = String(details.email || '').trim().toLowerCase();
+      var phone = normalizePhone_(details.mobileNumber || '');
+      if (!applicationId || !candidateName || !email || !phone) {
+        return jsonResponse({
+          success: false,
+          message: 'Application ID and registered candidate details are required.',
+        });
+      }
+
+      lock.waitLock(25000);
+      var draftSheet = getOrInitSheet_();
+      var draftRows = draftSheet.getDataRange().getValues();
+      var draftRowIndex = findDraftRow_(draftRows, applicationId, email, phone);
+      if (draftRowIndex < 1) {
+        return jsonResponse({
+          success: false,
+          message: 'A matching application draft was not found. Please restart the application.',
+        });
+      }
+
+      var emailProperties = PropertiesService.getScriptProperties();
+      var emailPropertyKey = 'undertaking_email_' + applicationId;
+      if (emailProperties.getProperty(emailPropertyKey) === 'accepted') {
+        return jsonResponse({
+          success: true,
+          alreadySent: true,
+          emailStatus: { accepted: true },
+          message: 'The undertaking email request was already accepted.',
+        });
+      }
+
+      var undertakingPdfBlob = createUndertakingPdfBlob_(body.undertakingPdf);
+      undertakingPdfBlob.setName(applicationId + '_Undertaking-Consent.pdf');
+      sendUndertakingAcceptanceEmail_({
+        to: email,
+        candidateName: candidateName,
+        applicationId: applicationId,
+        timestamp: new Date().toISOString(),
+        undertakingPdfBlob: undertakingPdfBlob,
+      });
+      emailProperties.setProperty(emailPropertyKey, 'accepted');
+      logAuditEvent_(
+        'Undertaking Email Accepted',
+        applicationId,
+        email,
+        'Candidate acceptance email request accepted'
+      );
+      return jsonResponse({
+        success: true,
+        emailStatus: { accepted: true },
+        message: 'Undertaking email request accepted.',
+      });
+    }
+
     if (action !== 'submitApplication') {
       return jsonResponse({ success: false, message: 'Unsupported action.' });
     }
@@ -658,7 +716,7 @@ function uploadFileToDrive_(fileObj, folderName, prefix, allowedMimes, maxBytes,
 function createUndertakingPdfBlob_(fileObj) {
   var maxBytes = CONFIG.MAX_UNDERTAKING_PDF_BYTES;
   if (!fileObj || fileObj.mimeType !== 'application/pdf' || typeof fileObj.base64 !== 'string') {
-    throw new Error('A signed Undertaking Agreement PDF is required.');
+    throw new Error('A valid Undertaking Agreement PDF is required.');
   }
   if (fileObj.base64.length > Math.ceil(maxBytes * 4 / 3)) {
     throw new Error('Undertaking Agreement PDF exceeds the maximum allowed size.');
@@ -1403,6 +1461,50 @@ function sendConfirmationEmail_(info) {
     name: 'TRUSTGRID.AI Talent Engineering',
     replyTo: 'webadmin.trustgrid.ai@gmail.com',
     attachments: [info.pdfBlob, info.undertakingPdfBlob].filter(function (blob) { return Boolean(blob); }),
+  });
+}
+
+function sendUndertakingAcceptanceEmail_(info) {
+  var formattedDate = Utilities.formatDate(
+    new Date(info.timestamp),
+    Session.getScriptTimeZone() || 'Asia/Kolkata',
+    'dd MMM yyyy, hh:mm a z'
+  );
+  var htmlBody =
+    '<div style="font-family:Arial,sans-serif;background:#F8FAFC;padding:28px 16px;color:#0F172A;">' +
+    '<div style="max-width:600px;margin:0 auto;background:#FFFFFF;border:1px solid #E2E8F0;border-radius:16px;overflow:hidden;">' +
+    '<div style="background:#0F172A;padding:22px 26px;color:#FFFFFF;font-size:20px;font-weight:800;">TRUSTGRID.AI</div>' +
+    '<div style="padding:26px;">' +
+    '<h2 style="margin:0 0 14px;font-size:18px;">Undertaking &amp; Consent Accepted</h2>' +
+    '<p style="font-size:14px;line-height:1.6;">Dear <strong>' +
+    escapeHtml_(info.candidateName) +
+    '</strong>,</p>' +
+    '<p style="font-size:14px;line-height:1.6;">We have recorded your acceptance of the undertaking and consent terms. A PDF copy is attached for your records.</p>' +
+    '<p style="font-size:13px;"><strong>Application reference:</strong> ' +
+    escapeHtml_(info.applicationId) +
+    '<br/><strong>Accepted:</strong> ' +
+    escapeHtml_(formattedDate) +
+    '</p>' +
+    '<p style="font-size:13px;color:#475569;">This email confirms your undertaking acceptance only. A separate application-received email will be sent after you complete and submit the full application.</p>' +
+    '<p style="font-size:13px;">Regards,<br/><strong>TRUSTGRID.AI Talent Engineering Team</strong></p>' +
+    '</div></div></div>';
+  var textBody =
+    'Dear ' +
+    info.candidateName +
+    ',\n\nWe have recorded your acceptance of the undertaking and consent terms. A PDF copy is attached for your records.\n\nApplication reference: ' +
+    info.applicationId +
+    '\nAccepted: ' +
+    formattedDate +
+    '\n\nThis confirms undertaking acceptance only. A separate application-received email will be sent after you complete and submit the full application.\n\nTRUSTGRID.AI Talent Engineering Team';
+
+  MailApp.sendEmail({
+    to: info.to,
+    subject: 'TRUSTGRID.AI - Undertaking & Consent Accepted',
+    body: textBody,
+    htmlBody: htmlBody,
+    name: 'TRUSTGRID.AI Talent Engineering',
+    replyTo: 'webadmin.trustgrid.ai@gmail.com',
+    attachments: [info.undertakingPdfBlob],
   });
 }
 

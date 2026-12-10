@@ -740,8 +740,9 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
             setCurrentStep(1)
             toast({
               type: 'success',
-              title: 'Undertaking Accepted',
-              description: 'You may now proceed with your application sections.',
+              title: 'Undertaking Email Requested',
+              description:
+                'The undertaking PDF email request was accepted. You may now complete your application.',
             })
             window.scrollTo({ top: 0, behavior: 'smooth' })
           }}
