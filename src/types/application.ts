@@ -163,6 +163,10 @@ export interface SubmissionResult {
   generatedPdfUrl?: string
   applicationSnapshot?: ApplicationFormValues
   mode: 'live' | 'demo'
+  emailStatus?: {
+    candidate: { accepted: boolean; error?: string }
+    recruiters: { accepted: boolean; error?: string }
+  }
   message?: string
 }
 

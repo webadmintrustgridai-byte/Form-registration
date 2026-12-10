@@ -17,11 +17,8 @@ const RECRUITER_KEY =
 
 const LOCAL_SUBMISSIONS_KEY = 'trustgrid_local_submissions_v2'
 const LEGACY_SUBMISSIONS_KEY = 'trustgrid_local_submissions_v1'
-const LOCAL_DRAFT_IDS_KEY = 'trustgrid_local_draft_ids_v1'
 const RATE_LIMIT_KEY = 'trustgrid_last_submit_ts_v1'
 const RATE_LIMIT_WINDOW_MS = 15_000
-
-const SEEDED_DEMO_CANDIDATES: RecruiterCandidateRecord[] = []
 
 function getLocalSubmissions(): RecruiterCandidateRecord[] {
   try {
@@ -36,20 +33,6 @@ function getLocalSubmissions(): RecruiterCandidateRecord[] {
   }
 }
 
-function saveLocalSubmission(record: RecruiterCandidateRecord) {
-  const existing = getLocalSubmissions()
-  localStorage.setItem(LOCAL_SUBMISSIONS_KEY, JSON.stringify([record, ...existing]))
-}
-
-function generateUniqueApplicationId(existingIds: Set<string>): string {
-  for (let i = 0; i < 20; i++) {
-    const num = Math.floor(10000 + Math.random() * 90000)
-    const candidate = `TGAI-GETG3-2028-${num}`
-    if (!existingIds.has(candidate)) return candidate
-  }
-  return `TGAI-GETG3-2028-${Date.now().toString().slice(-5)}`
-}
-
 export function isLiveBackendConfigured(): boolean {
   return Boolean(
     SCRIPT_URL &&
@@ -58,63 +41,36 @@ export function isLiveBackendConfigured(): boolean {
   )
 }
 
-export function checkLocalDuplicate(email: string, mobile: string): string | null {
-  const normalizedEmail = email.trim().toLowerCase()
-  const normalizedMobile = normalizePhone(mobile)
-  const all = [...getLocalSubmissions(), ...SEEDED_DEMO_CANDIDATES]
-
-  if (all.some((c) => c.email.toLowerCase() === normalizedEmail)) {
-    return 'An application with this email address has already been submitted.'
-  }
-  if (all.some((c) => normalizePhone(c.mobileNumber) === normalizedMobile)) {
-    return 'An application with this mobile number has already been submitted.'
-  }
-  return null
-}
-
 export async function createApplicationDraft(details: {
   fullName: string
   email: string
   mobileNumber: string
 }): Promise<string> {
-  const duplicate = checkLocalDuplicate(details.email, details.mobileNumber)
-  if (duplicate) throw new Error(duplicate)
-
-  if (isLiveBackendConfigured() && SCRIPT_URL) {
-    let response: Response
-    try {
-      response = await fetch(SCRIPT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({ action: 'createApplicationDraft', personalDetails: details }),
-      })
-    } catch {
-      throw new Error('Unable to create a draft with Google Sheets. Please try again.')
-    }
-
-    if (!response.ok) {
-      throw new Error(`Backend responded with status ${response.status}`)
-    }
-    const result = await response.json()
-    if (!result.success || !result.applicationId) {
-      throw new Error(result.message || 'The server could not create your draft.')
-    }
-    return String(result.applicationId)
+  if (!isLiveBackendConfigured() || !SCRIPT_URL) {
+    throw new Error(
+      'Google Sheets is not configured. This application cannot be started until the live backend is set up.'
+    )
   }
 
-  const existingDrafts = JSON.parse(localStorage.getItem(LOCAL_DRAFT_IDS_KEY) || '[]') as {
-    applicationId: string
-  }[]
-  const existingIds = new Set([
-    ...getLocalSubmissions().map((candidate) => candidate.applicationId),
-    ...existingDrafts.map((draft) => draft.applicationId),
-  ])
-  const applicationId = generateUniqueApplicationId(existingIds)
-  localStorage.setItem(
-    LOCAL_DRAFT_IDS_KEY,
-    JSON.stringify([...existingDrafts, { applicationId, ...details }])
-  )
-  return applicationId
+  let response: Response
+  try {
+    response = await fetch(SCRIPT_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ action: 'createApplicationDraft', personalDetails: details }),
+    })
+  } catch {
+    throw new Error('Unable to create a draft with Google Sheets. Please try again.')
+  }
+
+  if (!response.ok) {
+    throw new Error(`Backend responded with status ${response.status}`)
+  }
+  const result = await response.json()
+  if (!result.success || !result.applicationId) {
+    throw new Error(result.message || 'The server could not create your draft.')
+  }
+  return String(result.applicationId)
 }
 
 function sanitizePayload(
@@ -300,6 +256,11 @@ export async function submitApplication(
   if (values.websiteTrap && values.websiteTrap.trim().length > 0) {
     throw new Error('Automated spam submission detected and blocked.')
   }
+  if (!isLiveBackendConfigured() || !SCRIPT_URL) {
+    throw new Error(
+      'Google Sheets is not configured. Your application was not submitted; please contact the recruitment team.'
+    )
+  }
 
   // Client-side rate limiting guard
   try {
@@ -339,112 +300,35 @@ export async function submitApplication(
 
   const sanitized = sanitizePayload(values, generatedPdfBase64, undertakingPdfBase64)
 
-  // Live Google Apps Script submission when configured
-  if (isLiveBackendConfigured() && SCRIPT_URL) {
-    let response: Response
-    try {
-      response = await fetch(SCRIPT_URL, {
-        method: 'POST',
-        // Use text/plain to prevent CORS preflight OPTIONS failure on Google Apps Script Web Apps
-        headers: {
-          'Content-Type': 'text/plain;charset=utf-8',
-        },
-        body: JSON.stringify({
-          action: 'submitApplication',
-          draftApplicationId,
-          payload: sanitized,
-        }),
-      })
-    } catch {
-      throw new Error(
-        'Unable to reach Google Apps Script backend (403 / CORS blocked). In Apps Script: save Code.gs, run getOrInitSheet_ to authorize, and deploy a New version with "Who has access: Anyone".'
-      )
-    }
-
-    if (!response.ok) {
-      throw new Error(`Backend responded with status ${response.status}`)
-    }
-
-    const result = await response.json()
-    if (!result.success) {
-      throw new Error(result.message || 'Submission rejected by server validation.')
-    }
-
-    localStorage.setItem(RATE_LIMIT_KEY, String(Date.now()))
-
-    // Also mirror locally so the Recruiter Dashboard reflects immediately in this browser
-    const localRecord = buildRecruiterRecord(
-      values,
-      result.applicationId,
-      result.timestamp,
-      result.photoUrl,
-      result.resumeUrl,
-      result.generatedPdfUrl
-    )
-    saveLocalSubmission(localRecord)
-
-    const snapshotCopy: ApplicationFormValues = {
-      ...values,
-      photoFile: null,
-      resumeFile: null,
-    }
-
-    return {
-      success: true,
-      applicationId: result.applicationId,
-      timestamp: result.timestamp,
-      candidateName: sanitized.personalDetails.fullName,
-      email: sanitized.personalDetails.email,
-      programName: PROGRAM_INFO.programName,
-      position: PROGRAM_INFO.position,
-      photoUrl: result.photoUrl || '',
-      resumeUrl: result.resumeUrl || '',
-      generatedPdfUrl: result.generatedPdfUrl || '',
-      applicationSnapshot: snapshotCopy,
-      mode: 'live',
-      message: result.message,
-    }
-  }
-
-  // Demo / Sandbox Mode (when VITE_GOOGLE_SCRIPT_URL is not yet configured)
-  await new Promise((resolve) => setTimeout(resolve, 1100))
-
-  const dupMsg = checkLocalDuplicate(
-    sanitized.personalDetails.email,
-    sanitized.personalDetails.mobileNumber
-  )
-  if (dupMsg) {
-    throw new Error(dupMsg)
-  }
-
-  const allExisting = [...getLocalSubmissions(), ...SEEDED_DEMO_CANDIDATES]
-  const idSet = new Set(allExisting.map((c) => c.applicationId))
-  const applicationId = draftApplicationId || generateUniqueApplicationId(idSet)
-  const timestamp = new Date().toISOString()
-
-  const photoUrl = values.photoFile?.previewUrl || ''
-  const resumeUrl = values.resumeFile
-    ? `data:application/pdf;base64,${values.resumeFile.base64}`
-    : ''
-
-  const localRecord = buildRecruiterRecord(
-    values,
-    applicationId,
-    timestamp,
-    photoUrl,
-    resumeUrl,
-    generatedPdfBase64 ? `data:application/pdf;base64,${generatedPdfBase64}` : ''
-  )
-  saveLocalSubmission(localRecord)
-  if (draftApplicationId) {
-    const drafts = JSON.parse(localStorage.getItem(LOCAL_DRAFT_IDS_KEY) || '[]') as {
-      applicationId: string
-    }[]
-    localStorage.setItem(
-      LOCAL_DRAFT_IDS_KEY,
-      JSON.stringify(drafts.filter((draft) => draft.applicationId !== draftApplicationId))
+  let response: Response
+  try {
+    response = await fetch(SCRIPT_URL, {
+      method: 'POST',
+      // Use text/plain to prevent CORS preflight OPTIONS failure on Google Apps Script Web Apps
+      headers: {
+        'Content-Type': 'text/plain;charset=utf-8',
+      },
+      body: JSON.stringify({
+        action: 'submitApplication',
+        draftApplicationId,
+        payload: sanitized,
+      }),
+    })
+  } catch {
+    throw new Error(
+      'Unable to reach Google Apps Script backend (403 / CORS blocked). In Apps Script: save Code.gs, run getOrInitSheet_ to authorize, and deploy a New version with "Who has access: Anyone".'
     )
   }
+
+  if (!response.ok) {
+    throw new Error(`Backend responded with status ${response.status}`)
+  }
+
+  const result = await response.json()
+  if (!result.success) {
+    throw new Error(result.message || 'Submission rejected by server validation.')
+  }
+
   localStorage.setItem(RATE_LIMIT_KEY, String(Date.now()))
 
   const snapshotCopy: ApplicationFormValues = {
@@ -455,119 +339,51 @@ export async function submitApplication(
 
   return {
     success: true,
-    applicationId,
-    timestamp,
+    applicationId: result.applicationId,
+    timestamp: result.timestamp,
     candidateName: sanitized.personalDetails.fullName,
     email: sanitized.personalDetails.email,
     programName: PROGRAM_INFO.programName,
     position: PROGRAM_INFO.position,
-    photoUrl,
-    resumeUrl,
-    generatedPdfUrl: generatedPdfBase64
-      ? `data:application/pdf;base64,${generatedPdfBase64}`
-      : '',
+    photoUrl: result.photoUrl || '',
+    resumeUrl: result.resumeUrl || '',
+    generatedPdfUrl: result.generatedPdfUrl || '',
     applicationSnapshot: snapshotCopy,
-    mode: 'demo',
-    message:
-      'Submitted in local demo mode. Configure VITE_GOOGLE_SCRIPT_URL to persist to Google Sheets & Drive.',
-  }
-}
-
-function buildRecruiterRecord(
-  values: ApplicationFormValues,
-  applicationId: string,
-  timestamp: string,
-  photoUrl: string,
-  resumeUrl: string,
-  generatedPdfUrl?: string
-): RecruiterCandidateRecord {
-  const allSkills = Array.from(
-    new Set([
-      ...values.programmingLanguages,
-      ...values.frontendSkills,
-      ...values.backendSkills,
-      ...values.databaseSkills,
-      ...values.cloudSkills,
-      ...values.devopsSkills,
-      ...values.aiMlSkills,
-      ...(values.customSkills || []),
-    ])
-  )
-
-  const extra = values.extraCurricular || {}
-  const extraCurricularScore = Object.values(extra).filter(
-    (val) => typeof val === 'string' && val.trim().length > 0
-  ).length
-  const hasHackathon = Boolean(extra.hackathonsParticipated?.trim())
-  const hasLeadership = Boolean(extra.leadershipPositions?.trim())
-
-  return {
-    applicationId,
-    timestamp,
-    fullName: values.fullName.trim(),
-    email: values.email.trim().toLowerCase(),
-    mobileNumber: normalizePhone(values.mobileNumber),
-    gender: values.gender,
-    city: values.city.trim(),
-    state: values.state.trim(),
-    country: values.country.trim(),
-    linkedinUrl: values.linkedinUrl.trim(),
-    githubUrl: values.githubUrl.trim(),
-    tenthPercentage: Number(values.tenthPercentage || 0),
-    twelfthPercentage: Number(values.twelfthPercentage || 0),
-    mpeCutOff: Number(values.mpeCutOff || 0),
-    collegeName: values.ugCollegeName.trim(),
-    degree: values.ugDegree.trim(),
-    branch: values.ugBranch.trim(),
-    cgpa: Number(values.ugCgpa),
-    passingYear: Number(values.ugPassingYear),
-    programmingLanguages: values.programmingLanguages,
-    allSkills,
-    extraCurricular: extra,
-    extraCurricularScore,
-    hasHackathon,
-    hasLeadership,
-    projectsCount: values.projects.length,
-    projects: values.projects,
-    internshipsCount: values.internships.length,
-    internships: values.internships,
-    workExperiences: values.workExperiences,
-    problemSolvingRating: values.problemSolvingRating || 'Intermediate',
-    preferredDomain: values.preferredDomain || 'Full Stack Engineering',
-    preferredWorkMode: values.preferredWorkMode || 'Hybrid',
-    availableJoiningDate: values.availableJoiningDate || '',
-    photoUrl,
-    resumeUrl,
-    generatedPdfUrl,
-    status: 'Submitted',
+    mode: 'live',
+    emailStatus: result.emailStatus,
+    message: result.message,
   }
 }
 
 export async function fetchRecruiterCandidates(): Promise<{
   candidates: RecruiterCandidateRecord[]
-  source: 'live' | 'demo'
+  source: 'live'
 }> {
-  if (isLiveBackendConfigured() && SCRIPT_URL) {
-    try {
-      const url = `${SCRIPT_URL}?action=listApplications&adminKey=${encodeURIComponent(
-        RECRUITER_KEY
-      )}`
-      const response = await fetch(url)
-      if (response.ok) {
-        const data = await response.json()
-        if (data.success && Array.isArray(data.applications)) {
-          return { candidates: data.applications, source: 'live' }
-        }
-      }
-    } catch {
-      // Fallback seamlessly to local + demo data if remote list is disabled or unreachable
-    }
+  if (!isLiveBackendConfigured() || !SCRIPT_URL) {
+    throw new Error('Google Sheets is not configured. Live candidate records are unavailable.')
   }
 
-  return {
-    candidates: [...getLocalSubmissions(), ...SEEDED_DEMO_CANDIDATES],
-    source: 'demo',
+  if (!RECRUITER_KEY) {
+    throw new Error('Recruiter access is not configured for the Google Sheets backend.')
   }
+
+  const url = `${SCRIPT_URL}?action=listApplications&adminKey=${encodeURIComponent(
+    RECRUITER_KEY
+  )}`
+  let response: Response
+  try {
+    response = await fetch(url)
+  } catch {
+    throw new Error('Unable to reach Google Sheets. Check the Apps Script deployment and network.')
+  }
+  if (!response.ok) {
+    throw new Error(`Google Sheets backend responded with status ${response.status}.`)
+  }
+  const data = await response.json()
+  if (!data.success || !Array.isArray(data.applications)) {
+    throw new Error(data.message || 'Google Sheets returned an invalid applicant list.')
+  }
+  return { candidates: data.applications, source: 'live' }
 }
 
 export async function deleteRecruiterCandidate(applicationId: string): Promise<void> {

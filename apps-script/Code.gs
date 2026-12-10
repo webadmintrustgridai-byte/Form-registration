@@ -387,41 +387,69 @@ function doPost(e) {
       ? appBaseUrl + '/success?id=' + encodeURIComponent(applicationId)
       : candidatePdf.previewUrl;
 
-    // 8. Email the candidate the application and accepted undertaking PDFs
-    sendConfirmationEmail_({
-      to: email,
-      candidateName: escapeHtml_(payload.personalDetails.fullName),
-      applicationId: applicationId,
-      timestamp: timestamp,
-      downloadPdfUrl: candidatePdf.downloadUrl,
-      viewAppUrl: viewAppUrl,
-      pdfBlob: candidatePdf.blob,
-      undertakingPdfBlob: undertakingPdfBlob,
-      payload: payload,
-    });
+    // Email failures must not turn a successfully stored application into a false submission failure.
+    var emailStatus = {
+      candidate: { accepted: false },
+      recruiters: { accepted: false },
+    };
 
-    // 9. Send full registration details and PDF attachments to recruiters
-    sendAdminNotificationEmail_(
-      applicationId,
-      timestamp,
-      payload,
-      photoUrl,
-      resumeUpload.downloadUrl,
-      candidatePdf.downloadUrl,
-      viewAppUrl,
-      resumeUpload.blob,
-      candidatePdf.blob,
-      undertakingPdfBlob
-    );
+    try {
+      sendConfirmationEmail_({
+        to: email,
+        candidateName: escapeHtml_(payload.personalDetails.fullName),
+        applicationId: applicationId,
+        timestamp: timestamp,
+        downloadPdfUrl: candidatePdf.downloadUrl,
+        viewAppUrl: viewAppUrl,
+        pdfBlob: candidatePdf.blob,
+        undertakingPdfBlob: undertakingPdfBlob,
+        payload: payload,
+      });
+      emailStatus.candidate.accepted = true;
+    } catch (emailErr) {
+      Logger.log(
+        'Candidate email request failed for ' +
+          applicationId +
+          ': ' +
+          (emailErr && emailErr.message ? emailErr.message : emailErr)
+      );
+      emailStatus.candidate.error = 'Unable to queue the candidate email. Contact the recruitment team.';
+    }
+
+    try {
+      sendAdminNotificationEmail_(
+        applicationId,
+        timestamp,
+        payload,
+        photoUrl,
+        resumeUpload.downloadUrl,
+        candidatePdf.downloadUrl,
+        viewAppUrl,
+        resumeUpload.blob,
+        candidatePdf.blob,
+        undertakingPdfBlob
+      );
+      emailStatus.recruiters.accepted = true;
+    } catch (emailErr) {
+      Logger.log(
+        'Recruiter email request failed for ' +
+          applicationId +
+          ': ' +
+          (emailErr && emailErr.message ? emailErr.message : emailErr)
+      );
+      emailStatus.recruiters.error = 'Unable to queue the recruiter notification. Contact the recruitment team.';
+    }
 
     return jsonResponse({
       success: true,
+      stored: true,
       applicationId: applicationId,
       timestamp: timestamp,
       photoUrl: photoUrl,
       resumeUrl: resumeUrl,
       generatedPdfUrl: candidatePdf.previewUrl,
-      message: 'Application submitted and confirmed.',
+      emailStatus: emailStatus,
+      message: 'Application saved to Google Sheets.',
     });
   } catch (err) {
     return jsonResponse({

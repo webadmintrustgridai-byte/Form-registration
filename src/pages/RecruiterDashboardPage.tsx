@@ -177,7 +177,6 @@ export function RecruiterDashboardPage() {
   const [loading, setLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [source, setSource] = useState<'live' | 'demo'>('demo')
   const [candidates, setCandidates] = useState<RecruiterCandidateRecord[]>([])
   const [activeView, setActiveView] = useState<
     'overview' | 'candidates' | 'analytics' | 'actions'
@@ -324,7 +323,6 @@ export function RecruiterDashboardPage() {
       .then((res) => {
         if (!active) return
         setCandidates(res.candidates)
-        setSource(res.source)
       })
       .catch((error: unknown) => {
         if (!active) return
@@ -346,7 +344,6 @@ export function RecruiterDashboardPage() {
     try {
       const result = await fetchRecruiterCandidates()
       setCandidates(result.candidates)
-      setSource(result.source)
       toast({
         type: 'success',
         title: 'Applicant data refreshed',
@@ -1353,27 +1350,6 @@ export function RecruiterDashboardPage() {
               </div>
             </div>
 
-            {[
-              { title: '10th percentage distribution', data: analytics.tenthDistribution, color: '#0EA5E9' },
-              { title: '12th percentage distribution', data: analytics.twelfthDistribution, color: '#6366F1' },
-              { title: 'MPE cut-off distribution', data: analytics.mpeDistribution, color: '#14B8A6' },
-            ].map((chart) => (
-              <div key={chart.title} className="glass-card rounded-2xl p-5">
-                <h3 className="font-display text-base font-bold">{chart.title}</h3>
-                <div className="mt-3 h-64">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chart.data}>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
-                      <XAxis dataKey="name" tick={{ fontSize: 10 }} />
-                      <YAxis allowDecimals={false} />
-                      <Tooltip />
-                      <Bar dataKey="count" fill={chart.color} radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-            ))}
-
             <form onSubmit={handleAdminLogin} className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="admin-email">Admin Email</Label>
@@ -1440,9 +1416,7 @@ export function RecruiterDashboardPage() {
             <div className="space-y-1.5">
               <div className="flex items-center gap-2">
                 <Badge variant="cyan">Recruiter Operations</Badge>
-                <Badge variant={source === 'live' ? 'emerald' : 'secondary'}>
-                  {source === 'live' ? 'Live Google Sheets Sync' : 'Demo + Local Session Data'}
-                </Badge>
+                <Badge variant="emerald">Live Google Sheets Sync</Badge>
               </div>
               <h1 className="font-display text-2xl sm:text-3xl font-extrabold">
                 TRUSTGRID.AI GET-G3 Talent Analytics

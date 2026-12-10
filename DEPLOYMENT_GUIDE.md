@@ -36,12 +36,16 @@ Target Spreadsheet:
 
 ## 3. Environment Configuration
 
-Create a `.env` file in the project root based on `.env.example`:
+Create a `.env` file in the project root based on `.env.example` for local development:
 
 ```env
 VITE_GOOGLE_SCRIPT_URL=https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec
 VITE_RECRUITER_ACCESS_KEY=TGAI-ADMIN-2028
 ```
+
+For production, also configure `VITE_GOOGLE_SCRIPT_URL` in the hosting provider's build environment, then rebuild and redeploy the site. A local `.env` file is not automatically included in Vercel, Netlify, or other hosting deployments. Without the live Apps Script URL, the application will stop before creating a draft rather than report a local-only submission as successful.
+
+After changing `apps-script/Code.gs`, save the script and deploy a **New version** of the Web App. The frontend and Apps Script deployment must both be updated for the stored-record and email-request status to appear accurately.
 
 ---
 
