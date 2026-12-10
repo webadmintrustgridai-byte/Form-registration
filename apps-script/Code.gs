@@ -106,6 +106,10 @@ var DETAILED_HEADERS = [
   'Resume URL',
   'Generated PDF URL',
   'Status',
+  'Problem Solving Rating',
+  'Preferred Domain',
+  'Preferred Work Mode',
+  'Available Joining Date',
 ];
 
 var HEADERS = [
@@ -955,14 +959,23 @@ function getOrInitDetailedSheet_() {
   if (!sheet) {
     sheet = ss.insertSheet(CONFIG.DETAILED_SHEET_NAME);
   }
-  if (sheet.getLastRow() === 0 || (sheet.getLastRow() === 1 && sheet.getLastColumn() < DETAILED_HEADERS.length)) {
-    sheet.getRange(1, 1, 1, DETAILED_HEADERS.length)
-      .setValues([DETAILED_HEADERS])
-      .setFontWeight('bold')
-      .setBackground('#0F172A')
-      .setFontColor('#FFFFFF');
-    sheet.setFrozenRows(1);
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, DETAILED_HEADERS.length).setValues([DETAILED_HEADERS]);
+  } else {
+    var existingHeaderCount = sheet.getLastColumn();
+    var missingHeaders = DETAILED_HEADERS.slice(existingHeaderCount);
+    if (missingHeaders.length > 0) {
+      sheet
+        .getRange(1, existingHeaderCount + 1, 1, missingHeaders.length)
+        .setValues([missingHeaders]);
+    }
   }
+  sheet
+    .getRange(1, 1, 1, DETAILED_HEADERS.length)
+    .setFontWeight('bold')
+    .setBackground('#0F172A')
+    .setFontColor('#FFFFFF');
+  sheet.setFrozenRows(1);
   return sheet;
 }
 
@@ -1032,6 +1045,7 @@ function appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeU
   var extra = payload.extraCurricular || {};
   var projects = payload.projects || [];
   var exp = payload.experience || {};
+  var assessment = payload.assessment || {};
   var decl = payload.declaration || {};
 
   var projectsSummary = projects
@@ -1144,11 +1158,15 @@ function appendDetailedRow_(applicationId, timestamp, payload, photoUrl, resumeU
     safeCell_(decl.digitalSignature || ''),
     safeCell_(decl.submissionDate || ''),
     decl.declarationAccepted === true ? 'SIGNED & ACCEPTED' : 'NOT ACCEPTED',
-    decl.undertakingAccepted === true ? 'ACCEPTED' : 'ACCEPTED WITH DECLARATION',
+    decl.undertakingAccepted === true ? 'ACCEPTED' : 'NOT ACCEPTED',
     photoUrl,
     resumeUrl,
     generatedPdfUrl || '',
     'Submitted',
+    safeCell_(assessment.problemSolvingRating || ''),
+    safeCell_(assessment.preferredDomain || ''),
+    safeCell_(assessment.preferredWorkMode || ''),
+    safeCell_(assessment.availableJoiningDate || ''),
   ];
 
   detailedSheet.appendRow(detailedRow);

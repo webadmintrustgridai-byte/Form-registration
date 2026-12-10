@@ -750,6 +750,34 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
         <div className="grid gap-6 lg:grid-cols-[280px_minmax(0,1fr)] lg:items-start">
           <aside className="rounded-3xl bg-[#E0F2FE] p-4 sm:p-5 lg:sticky lg:top-24">
             <div className="space-y-4 border-b border-blue-200 pb-5">
+              <div className="flex items-center gap-3">
+                <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border border-blue-200 bg-white">
+                  {watchedValues.photoFile?.previewUrl ? (
+                    <img
+                      src={watchedValues.photoFile.previewUrl}
+                      alt={
+                        watchedValues.fullName
+                          ? `${watchedValues.fullName}'s profile photo`
+                          : 'Profile photo preview'
+                      }
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <User className="h-6 w-6 text-blue-400" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">
+                    Profile photo
+                  </p>
+                  <p className="truncate text-sm font-semibold text-slate-900">
+                    {watchedValues.fullName || 'Your profile'}
+                  </p>
+                  <p className="text-[11px] text-slate-600">
+                    {watchedValues.photoFile ? 'Photo selected' : 'Add a photo in Personal Information'}
+                  </p>
+                </div>
+              </div>
               <div>
                 <p className="text-xs font-semibold uppercase tracking-wide text-blue-800">
                   Profile Completion
@@ -828,15 +856,20 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
                       className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold"
                     >
                       {status === 'Complete' && (
-                        <>
+                        <span
+                          className={cn(
+                            'inline-flex h-6 w-6 items-center justify-center rounded-full',
+                            isActive ? 'bg-white/15' : 'bg-emerald-100'
+                          )}
+                        >
                           <Check
                             className={cn(
-                              'h-3.5 w-3.5',
-                              isActive ? 'text-white' : 'text-[#10B981]'
+                              'h-4 w-4',
+                              isActive ? 'text-emerald-300' : 'text-emerald-700'
                             )}
                           />
                           <span className="sr-only">Complete</span>
-                        </>
+                        </span>
                       )}
                       {status === 'In Progress' && (
                         <>

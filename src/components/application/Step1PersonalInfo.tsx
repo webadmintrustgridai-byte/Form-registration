@@ -373,11 +373,11 @@ export function Step1PersonalInfo({ form }: StepProps) {
               : 'border-slate-200 bg-slate-50/50 hover:border-slate-300'
           )}
         >
-          <div className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-white shadow-sm">
             {photoFile?.previewUrl ? (
               <img
                 src={photoFile.previewUrl}
-                alt="Candidate Preview"
+                alt="Profile photo preview"
                 className="h-full w-full object-cover"
               />
             ) : (
