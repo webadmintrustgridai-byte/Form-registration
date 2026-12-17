@@ -1,5 +1,6 @@
 export const PROGRAM_INFO = {
   company: 'TRUSTGRID.AI',
+  cohortYear: 2028,
   programName: 'TRUSTGRID.AI SDE/FDE Skill Acceleration Internship Batch : INT2028G3',
   shortProgramName: 'SDE/FDE Skill Acceleration Internship\nBatch: INT2028G3',
   position: 'College Graduate Engineering Trainee (GET) - G3',

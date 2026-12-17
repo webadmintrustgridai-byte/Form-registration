@@ -2,6 +2,10 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/central.js": { "maxDuration": 60 }
+  },
+  "crons": [{ "path": "/api/central", "schedule": "30 3 * * *" }],
   "rewrites": [
     {
       "source": "/(.*)",

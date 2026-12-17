@@ -4,6 +4,7 @@ import {
   GENDER_OPTIONS,
   PREFERRED_DOMAINS,
   PROBLEM_SOLVING_RATINGS,
+  PROGRAM_INFO,
   WORK_MODES,
 } from '@/lib/constants'
 import { ApplicationFormValues } from '@/types/application'
@@ -155,12 +156,12 @@ export const step1Schema = z.object({
     }),
 })
 
-const yearSchema = (label: string) =>
+const yearSchema = (label: string, maxYear = currentYear) =>
   z.coerce
     .number({ invalid_type_error: `${label} passing year must be a number` })
     .int()
     .min(1990, 'Enter a valid year')
-    .max(currentYear, `Passing year cannot exceed ${currentYear}`)
+    .max(maxYear, `Passing year cannot exceed ${maxYear}`)
 
 export const step2Schema = z
   .object({
@@ -171,6 +172,13 @@ export const step2Schema = z
       .number({ invalid_type_error: 'Please enter your 10th Percentage' })
       .min(0, '10th Percentage must be between 0 and 100')
       .max(100, '10th Percentage must be between 0 and 100'),
+    tenthMedium: z.string().trim().min(2, '10th medium of education is required'),
+    tenthMarksObtained: z.coerce.number().min(0, '10th marks cannot be negative'),
+    tenthTotalMarks: z.coerce.number().positive('Enter the 10th total marks'),
+    tenthMarksheetFile: uploadedAssetSchema
+      .nullable()
+      .refine((value) => Boolean(value), 'Please upload your 10th marksheet.'),
+    tenthTransferCertificateFile: uploadedAssetSchema.nullable().optional(),
     tenthScoreType: z.enum(['Percentage', 'CGPA']).optional(),
     tenthScore: z.coerce.number().optional(),
 
@@ -179,11 +187,18 @@ export const step2Schema = z
       .trim()
       .min(2, '12th / Diploma Institution Name is required'),
     twelfthBoard: z.string().trim().min(2, '12th / Diploma Board is required'),
+    twelfthStream: z.string().trim().min(2, '12th stream is required'),
     twelfthPassingYear: yearSchema('12th / Diploma'),
     twelfthPercentage: z.coerce
       .number({ invalid_type_error: 'Please enter your 12th Percentage' })
       .min(0, '12th Percentage must be between 0 and 100')
       .max(100, '12th Percentage must be between 0 and 100'),
+    twelfthMarksObtained: z.coerce.number().min(0, '12th marks cannot be negative'),
+    twelfthTotalMarks: z.coerce.number().positive('Enter the 12th total marks'),
+    twelfthMarksheetFile: uploadedAssetSchema
+      .nullable()
+      .refine((value) => Boolean(value), 'Please upload your 12th marksheet.'),
+    twelfthTransferCertificateFile: uploadedAssetSchema.nullable().optional(),
     mpeCutOff: z.coerce
       .number({ invalid_type_error: 'Please enter your MPE Cut-Off (0–200)' })
       .min(0, 'MPE Cut-Off must be between 0 and 200')
@@ -199,7 +214,7 @@ export const step2Schema = z
       .number({ invalid_type_error: 'UG CGPA is required' })
       .min(0, 'CGPA must be between 0 and 10')
       .max(10, 'CGPA must be between 0 and 10'),
-    ugPassingYear: yearSchema('Undergraduate'),
+    ugPassingYear: yearSchema('Undergraduate', PROGRAM_INFO.cohortYear),
 
     pgCollegeName: z.string().trim().optional(),
     pgUniversity: z.string().trim().optional(),
@@ -210,7 +225,11 @@ export const step2Schema = z
       .optional(),
     pgPassingYear: z
       .union([
-        z.coerce.number().int().min(1995).max(currentYear, `Passing year cannot exceed ${currentYear}`),
+        z.coerce
+          .number()
+          .int()
+          .min(1995)
+          .max(PROGRAM_INFO.cohortYear, `Passing year cannot exceed ${PROGRAM_INFO.cohortYear}`),
         z.literal(''),
       ])
       .optional(),
@@ -222,6 +241,84 @@ export const step2Schema = z
       .max(20),
     historyOfBacklogs: z.enum(['No', 'Yes']),
     academicGap: z.enum(['No', 'Yes']),
+    semesterCgpas: z.array(z.union([z.literal(''), z.coerce.number().min(0).max(10)])).max(8),
+    mpcMarks: z
+      .object({
+        mathematicsObtained: z.union([z.literal(''), z.coerce.number().min(0)]),
+        mathematicsTotal: z.union([z.literal(''), z.coerce.number().min(0)]),
+        physicsObtained: z.union([z.literal(''), z.coerce.number().min(0)]),
+        physicsTotal: z.union([z.literal(''), z.coerce.number().min(0)]),
+        chemistryObtained: z.union([z.literal(''), z.coerce.number().min(0)]),
+        chemistryTotal: z.union([z.literal(''), z.coerce.number().min(0)]),
+        englishObtained: z.union([z.literal(''), z.coerce.number().min(0)]),
+        englishTotal: z.union([z.literal(''), z.coerce.number().min(0)]),
+        computerScienceObtained: z.union([z.literal(''), z.coerce.number().min(0)]),
+        computerScienceTotal: z.union([z.literal(''), z.coerce.number().min(0)]),
+      })
+      .superRefine((marks, ctx) => {
+        ;[
+          ['mathematics', 'Mathematics'],
+          ['physics', 'Physics'],
+          ['chemistry', 'Chemistry'],
+          ['english', 'English'],
+          ['computerScience', 'Computer Science'],
+        ].forEach(([key, label]) => {
+          const obtained = marks[`${key}Obtained` as keyof typeof marks]
+          const total = marks[`${key}Total` as keyof typeof marks]
+          if (obtained !== '' && Number(obtained) > 0 && (total === '' || Number(total) <= 0)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: [`${key}Total`],
+              message: `Enter the total ${label} marks.`,
+            })
+          }
+          if (obtained !== '' && total !== '' && Number(obtained) > Number(total)) {
+            ctx.addIssue({
+              code: z.ZodIssueCode.custom,
+              path: [`${key}Obtained`],
+              message: `${label} marks cannot exceed the total.`,
+            })
+          }
+        })
+      }),
+    entranceExams: z
+      .object({
+        examTypes: z
+          .array(z.enum(['JEE Main', 'JEE Advanced', 'BITSAT', 'Other', 'Not Attempted']))
+          .min(1, 'Select an entrance exam or Not Attempted.'),
+        jeeMainYear: z.union([z.literal(''), z.coerce.number().int().min(1990).max(currentYear)]).optional(),
+        jeeMainAttempt: z.union([z.literal(''), z.coerce.number().int().min(1).max(10)]).optional(),
+        jeeMainPercentile: z.union([z.literal(''), z.coerce.number().min(0).max(100)]).optional(),
+        jeeMainScore: z.union([z.literal(''), z.coerce.number().min(0)]).optional(),
+        jeeMainRank: z.union([z.literal(''), z.coerce.number().int().positive()]).optional(),
+        jeeAdvancedYear: z.union([z.literal(''), z.coerce.number().int().min(1990).max(currentYear)]).optional(),
+        jeeAdvancedScore: z.union([z.literal(''), z.coerce.number().min(0)]).optional(),
+        jeeAdvancedRank: z.union([z.literal(''), z.coerce.number().int().positive()]).optional(),
+        bitsatYear: z.union([z.literal(''), z.coerce.number().int().min(1990).max(currentYear)]).optional(),
+        bitsatScore: z.union([z.literal(''), z.coerce.number().min(0)]).optional(),
+        otherExamName: z.string().trim().optional(),
+        otherExamScore: z.union([z.literal(''), z.coerce.number().min(0)]).optional(),
+        otherExamRank: z.union([z.literal(''), z.coerce.number().int().positive()]).optional(),
+      })
+      .superRefine((exam, ctx) => {
+        const requiredByExam: Record<string, (keyof typeof exam)[]> = {
+          'JEE Main': ['jeeMainYear', 'jeeMainAttempt', 'jeeMainPercentile', 'jeeMainScore', 'jeeMainRank'],
+          'JEE Advanced': ['jeeAdvancedYear', 'jeeAdvancedScore', 'jeeAdvancedRank'],
+          BITSAT: ['bitsatYear', 'bitsatScore'],
+          Other: ['otherExamName', 'otherExamScore', 'otherExamRank'],
+        }
+        exam.examTypes.forEach((type) => {
+          ;(requiredByExam[type] || []).forEach((key) => {
+            if (exam[key] === '' || exam[key] === undefined || exam[key] === null) {
+              ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: [key],
+                message: `${String(key).replace(/([A-Z])/g, ' $1')} is required for ${type}.`,
+              })
+            }
+          })
+        })
+      }),
     resumeFile: uploadedAssetSchema
       .nullable()
       .refine((val) => val !== null && val !== undefined, {
@@ -233,6 +330,42 @@ export const step2Schema = z
       .refine((val) => !val || val.size <= 10 * 1024 * 1024, {
         message: 'Resume must not exceed 10MB',
       }),
+  })
+  .superRefine((data, ctx) => {
+    if (data.tenthMarksObtained > data.tenthTotalMarks) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['tenthMarksObtained'],
+        message: '10th marks obtained cannot exceed total marks.',
+      })
+    }
+    if (data.twelfthMarksObtained > data.twelfthTotalMarks) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['twelfthMarksObtained'],
+        message: '12th marks obtained cannot exceed total marks.',
+      })
+    }
+    if (
+      data.tenthTotalMarks > 0 &&
+      Math.abs((data.tenthMarksObtained / data.tenthTotalMarks) * 100 - data.tenthPercentage) > 0.01
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['tenthPercentage'],
+        message: '10th percentage must match marks obtained and total marks.',
+      })
+    }
+    if (
+      data.twelfthTotalMarks > 0 &&
+      Math.abs((data.twelfthMarksObtained / data.twelfthTotalMarks) * 100 - data.twelfthPercentage) > 0.01
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['twelfthPercentage'],
+        message: '12th percentage must match marks obtained and total marks.',
+      })
+    }
   })
 
 const optionalCodingUrl = (label: string) =>
@@ -322,6 +455,7 @@ export const extraCurricularSchema = z.object({
     patents: z.string().trim().optional(),
     additionalActivities: z.string().trim().optional(),
   }),
+  extraCurricularFiles: z.array(uploadedAssetSchema).max(10, 'Upload up to 10 certificates.'),
 })
 
 export const step4Schema = z.object({
@@ -407,10 +541,20 @@ export const STEP_FIELD_MAP: Record<number, (keyof ApplicationFormValues)[]> = {
     'tenthBoard',
     'tenthPassingYear',
     'tenthPercentage',
+    'tenthMedium',
+    'tenthMarksObtained',
+    'tenthTotalMarks',
+    'tenthMarksheetFile',
+    'tenthTransferCertificateFile',
     'twelfthInstitutionName',
     'twelfthBoard',
+    'twelfthStream',
     'twelfthPassingYear',
     'twelfthPercentage',
+    'twelfthMarksObtained',
+    'twelfthTotalMarks',
+    'twelfthMarksheetFile',
+    'twelfthTransferCertificateFile',
     'mpeCutOff',
     'ugCollegeName',
     'ugUniversity',
@@ -427,6 +571,9 @@ export const STEP_FIELD_MAP: Record<number, (keyof ApplicationFormValues)[]> = {
     'currentBacklogs',
     'historyOfBacklogs',
     'academicGap',
+    'semesterCgpas',
+    'entranceExams',
+    'mpcMarks',
     'resumeFile',
   ],
   3: [
@@ -446,7 +593,7 @@ export const STEP_FIELD_MAP: Record<number, (keyof ApplicationFormValues)[]> = {
     'codechefUrl',
     'codeforcesUrl',
   ],
-  4: ['extraCurricular'],
+  4: ['extraCurricular', 'extraCurricularFiles'],
   5: ['projects'],
   6: ['internships', 'workExperiences'],
   7: [
@@ -469,8 +616,9 @@ export function computeCompletionPercentage(values: Partial<ApplicationFormValue
     Boolean(values.city && values.state && values.country && values.pincode),
     Boolean(values.linkedinUrl && values.githubUrl),
     Boolean(values.photoFile),
-    Boolean(values.tenthSchoolName && values.tenthBoard && values.tenthPassingYear && (values.tenthPercentage ?? 0) > 0),
-    Boolean(values.twelfthInstitutionName && values.twelfthBoard && values.twelfthPassingYear && (values.twelfthPercentage ?? 0) > 0 && values.mpeCutOff !== undefined),
+    Boolean(values.tenthSchoolName && values.tenthBoard && values.tenthPassingYear && values.tenthMarksheetFile && (values.tenthPercentage ?? 0) > 0),
+    Boolean(values.twelfthInstitutionName && values.twelfthBoard && values.twelfthPassingYear && values.twelfthMarksheetFile && (values.twelfthPercentage ?? 0) > 0 && values.mpeCutOff !== undefined),
+    Boolean(values.entranceExams?.examTypes.length),
     Boolean(values.ugCollegeName && values.ugUniversity && values.ugDegree && values.ugBranch && values.ugCgpa),
     Boolean(values.resumeFile),
     (values.programmingLanguages?.length || 0) >= 3,

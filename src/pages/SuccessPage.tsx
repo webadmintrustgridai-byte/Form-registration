@@ -144,16 +144,36 @@ export function SuccessPage() {
               </div>
             </div>
 
+            <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 dark:bg-muted/25 p-5 space-y-1 text-sm text-slate-600 dark:text-muted-foreground">
+              <p className="font-semibold text-slate-900 dark:text-foreground">
+                Your login for the other TRUSTGRID.AI portals
+              </p>
+              <p>Username: the email address above.</p>
+              <p>
+                Password: the first 4 letters of your name in capitals, the last 4 digits of your
+                mobile number and your 2-digit birth day. Example: BALA861131.
+              </p>
+            </div>
+
             <div className="no-print flex flex-wrap items-center justify-center gap-3 pt-1">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void downloadAcknowledgementPdf(displayData, logoSrc)}
-                className="gap-2"
-              >
-                <Download className="h-4 w-4" />
-                Download Application PDF
-              </Button>
+              {displayData.generatedPdfDownloadUrl ? (
+                <a href={displayData.generatedPdfDownloadUrl} target="_blank" rel="noreferrer">
+                  <Button type="button" variant="outline" className="gap-2">
+                    <Download className="h-4 w-4" />
+                    Download Application PDF
+                  </Button>
+                </a>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => void downloadAcknowledgementPdf(displayData, logoSrc)}
+                  className="gap-2"
+                >
+                  <Download className="h-4 w-4" />
+                  Download Application PDF
+                </Button>
+              )}
               {snap && (
                 <Button
                   type="button"

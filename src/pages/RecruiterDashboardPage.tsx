@@ -49,12 +49,13 @@ import {
 } from 'lucide-react'
 import { Label } from '@/components/ui/label'
 import { BrandLogo } from '@/components/common/BrandLogo'
-import { RecruiterCandidateRecord } from '@/types/application'
+import { MpcSubjectMarks, RecruiterCandidateRecord } from '@/types/application'
 import { PREFERRED_DOMAINS, WORK_MODES } from '@/lib/constants'
 import { formatDateReadable } from '@/lib/utils'
 import {
   fetchRecruiterCandidates,
 } from '@/services/api'
+import { centralAuth } from '@/services/central-client'
 import {
   CANDIDATE_SCORE_WEIGHTS,
   meetsShortlistCriteria,
@@ -84,8 +85,6 @@ import { useToast } from '@/components/common/ToastProvider'
 
 const CHART_COLORS = ['#2563EB', '#06B6D4', '#10B981', '#3B82F6', '#6366F1', '#14B8A6']
 const ADMIN_AUTH_SESSION_KEY = 'trustgrid_admin_authenticated_v1'
-const ADMIN_EMAIL = 'poojasri@trustgrid.ai'
-const ADMIN_PASS = 'Pooj@2004*'
 const SKILL_HEATMAP = [
   'Java',
   'Python',
@@ -168,6 +167,26 @@ function genderGroup(value: unknown): 'Female' | 'Male' | 'Other / undisclosed' 
   return 'Other / undisclosed'
 }
 
+function aggregateMarksPercentage(
+  marks: MpcSubjectMarks | undefined,
+  subjects: (keyof MpcSubjectMarks)[]
+): string {
+  if (!marks) return '—'
+  let obtainedTotal = 0
+  let possibleTotal = 0
+  subjects.forEach((subject) => {
+    if (!subject.endsWith('Obtained')) return
+    const totalField = `${subject.slice(0, -'Obtained'.length)}Total` as keyof MpcSubjectMarks
+    const obtained = Number(marks[subject] || 0)
+    const total = Number(marks[totalField] || 0)
+    if (total > 0) {
+      obtainedTotal += obtained
+      possibleTotal += total
+    }
+  })
+  return possibleTotal ? `${((obtainedTotal / possibleTotal) * 100).toFixed(2)}%` : '—'
+}
+
 export function RecruiterDashboardPage() {
   const { toast } = useToast()
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(() => {
@@ -178,6 +197,9 @@ export function RecruiterDashboardPage() {
     }
   })
   const [loginEmail, setLoginEmail] = useState('')
+  const [codeRequested, setCodeRequested] = useState(false)
+  const [loginCode, setLoginCode] = useState('')
+  const [isSigningIn, setIsSigningIn] = useState(false)
   const [loginPassword, setLoginPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [loginError, setLoginError] = useState<string | null>(null)
@@ -366,26 +388,44 @@ export function RecruiterDashboardPage() {
     }
   }
 
-  const handleAdminLogin = (e: React.FormEvent) => {
+  // The stored flag only avoids a flash of the login form; the server decides who is signed in.
+  useEffect(() => {
+    void centralAuth.session().then((user) => {
+      if (user !== undefined) setIsAuthenticated(user?.role === 'super_admin')
+    })
+  }, [])
+
+  const handleAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (isSigningIn) return
     setLoginError(null)
-    if (
-      loginEmail.trim().toLowerCase() === ADMIN_EMAIL &&
-      loginPassword === ADMIN_PASS
-    ) {
+    setIsSigningIn(true)
+    const result = codeRequested
+      ? await centralAuth.verify('totp', loginCode)
+      : await centralAuth.login(loginEmail, loginPassword, 'admin')
+    setIsSigningIn(false)
+    if (result.step) {
+      setLoginCode('')
+      setCodeRequested(true)
+      return
+    }
+    if (result.success && result.user) {
       try {
         sessionStorage.setItem(ADMIN_AUTH_SESSION_KEY, 'true')
       } catch {
         // Ignore storage error
       }
       setIsAuthenticated(true)
+      setCodeRequested(false)
+      setLoginPassword('')
       toast({
         type: 'success',
         title: 'Admin Authenticated',
-        description: `Signed in as ${ADMIN_EMAIL}`,
+        description: `Signed in as ${result.user.email}`,
       })
     } else {
-      setLoginError('Invalid admin email or password. Access denied.')
+      if (result.restart) setCodeRequested(false)
+      setLoginError(result.message || 'Invalid admin email or password. Access denied.')
       toast({
         type: 'error',
         title: 'Authentication Failed',
@@ -395,6 +435,7 @@ export function RecruiterDashboardPage() {
   }
 
   const handleAdminLogout = () => {
+    void centralAuth.logout()
     try {
       sessionStorage.removeItem(ADMIN_AUTH_SESSION_KEY)
     } catch {
@@ -1237,7 +1278,7 @@ export function RecruiterDashboardPage() {
   }
 
   const handleExportPdfReport = () => {
-    if (exportCandidates.length === 0) return
+    if (candidates.length === 0) return
     const report = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' })
     const margin = 42
     const lineHeight = 16
@@ -1257,7 +1298,7 @@ export function RecruiterDashboardPage() {
     }
 
     write('TRUSTGRID.AI · Recruitment Intelligence Report', 18, true)
-    write(`Generated ${new Date().toLocaleString()} · ${exportCandidates.length} of ${candidates.length} applicants`, 10)
+    write(`Generated ${new Date().toLocaleString()} · ${candidates.length} applicants`, 10)
     write(
       `Cohort averages — CGPA ${analytics.avgCgpa.toFixed(2)} · 10th ${metrics.avgTenth}% · 12th ${metrics.avgTwelfth}% · MPE ${metrics.avgMpe}/200 · Candidate score ${analytics.avgScore.toFixed(1)}/100`,
       10
@@ -1266,20 +1307,30 @@ export function RecruiterDashboardPage() {
       `Shortlist rules: CGPA > 8, 10th > 80%, 12th > 80%, MPE > 150, 2+ projects, skill score > 70. ${analytics.shortlistCount} applicant(s) match.`,
       9
     )
-    write('Applicant results', 13, true)
-    exportCandidates.forEach((candidate) => {
-      const score = scoreCandidate(candidate)
+    write('All applicant details', 13, true)
+    candidates.forEach((candidate) => {
+      write(candidate.fullName || 'Name not provided', 11, true)
+      write(`Application ID: ${candidate.applicationId} · Status: ${getCandidateStatus(candidate)}`, 9)
+      write(`Email: ${candidate.email || 'Not provided'} · Phone: ${candidate.mobileNumber || 'Not provided'}`, 9)
+      write(`Location: ${[candidate.city, candidate.state, candidate.country].filter(Boolean).join(', ') || 'Not provided'}`, 9)
       write(
-        `${candidate.fullName} · ${candidate.applicationId} · ${candidate.collegeName} · CGPA ${candidate.cgpa} · Score ${score.overall}/100 · ${getCandidateStatus(candidate)}${meetsShortlistCriteria(candidate) ? ' · Potential shortlist' : ''}`,
+        `Education: ${candidate.collegeName || 'College not provided'} · ${[candidate.degree, candidate.branch].filter(Boolean).join(' - ') || 'Degree not provided'} · Passing year ${candidate.passingYear || 'Not provided'} · CGPA ${candidate.cgpa}`,
         9
       )
+      write(
+        `Scores: 10th ${candidate.tenthPercentage}% · 12th ${candidate.twelfthPercentage}% · MPE Cut-Off ${candidate.mpeCutOff}/200`,
+        9
+      )
+      write(`Programming languages: ${candidate.programmingLanguages.join(', ') || 'Not provided'}`, 9)
+      write(`Skills: ${candidate.allSkills.join(', ') || 'Not provided'}`, 9)
+      write('')
     })
 
     report.save(`TRUSTGRID-AI-Recruitment-Report-${new Date().toISOString().slice(0, 10)}.pdf`)
     toast({
       type: 'success',
-      title: 'PDF Report Exported',
-      description: `${exportCandidates.length} candidate record(s) included.`,
+      title: 'All Applicants PDF Exported',
+      description: `${candidates.length} candidate record(s) included.`,
     })
   }
 
@@ -1395,6 +1446,23 @@ export function RecruiterDashboardPage() {
                 </div>
               </div>
 
+              {codeRequested && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="admin-code">Authenticator Code</Label>
+                  <Input
+                    id="admin-code"
+                    inputMode="numeric"
+                    required
+                    autoFocus
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    placeholder="Enter 6-digit code"
+                    value={loginCode}
+                    onChange={(e) => setLoginCode(e.target.value.replace(/\D/g, ''))}
+                  />
+                </div>
+              )}
+
               {loginError && (
                 <div className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs font-medium text-destructive">
                   <ShieldAlert className="h-4 w-4 shrink-0" />
@@ -1402,7 +1470,7 @@ export function RecruiterDashboardPage() {
                 </div>
               )}
 
-              <Button type="submit" size="lg" className="w-full gap-2">
+              <Button type="submit" size="lg" className="w-full gap-2" disabled={isSigningIn}>
                 <Lock className="h-4 w-4" />
                 Sign In to Admin Dashboard
               </Button>
@@ -1615,11 +1683,11 @@ export function RecruiterDashboardPage() {
               <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 <article className="glass-card rounded-2xl border border-blue-100 bg-gradient-to-br from-white to-blue-50 p-5">
                   <h3 className="font-semibold">Export applicants</h3>
-                  <p className="mt-1 text-xs text-muted-foreground">Exports the filtered list, or selected candidates if any are selected.</p>
+                  <p className="mt-1 text-xs text-muted-foreground">CSV and Excel use the filtered or selected list. The PDF includes every applicant and their basic details.</p>
                   <div className="mt-4 flex flex-wrap gap-2">
                     <Button type="button" size="sm" onClick={handleExportCsv} disabled={exportCandidates.length === 0}><Download className="h-4 w-4" />CSV</Button>
                     <Button type="button" size="sm" variant="outline" onClick={handleExportExcel} disabled={exportCandidates.length === 0}><FileSpreadsheet className="h-4 w-4" />Excel</Button>
-                    <Button type="button" size="sm" variant="outline" onClick={handleExportPdfReport} disabled={exportCandidates.length === 0}><FileText className="h-4 w-4" />Report</Button>
+                    <Button type="button" size="sm" variant="outline" onClick={handleExportPdfReport} disabled={candidates.length === 0}><FileText className="h-4 w-4" />All Applicants PDF</Button>
                   </div>
                 </article>
                 <article className="glass-card rounded-2xl border border-border/70 p-5">
@@ -2582,6 +2650,37 @@ export function RecruiterDashboardPage() {
                         </div>
                       ))}
                     </div>
+                    <div className="rounded-xl border border-border/70 p-4">
+                      <h4 className="font-semibold">Email request status</h4>
+                      {selectedCandidate.emailStatus?.recorded ? (
+                        <div className="mt-2 grid gap-2 text-sm sm:grid-cols-2">
+                          <p>
+                            <span className="text-muted-foreground">Candidate confirmation:</span>{' '}
+                            {selectedCandidate.emailStatus.candidate.accepted
+                              ? selectedCandidate.emailStatus.candidate.queued
+                                ? 'Queued; waiting for email quota'
+                                : 'Accepted for sending'
+                              : selectedCandidate.emailStatus.candidate.error || 'Not accepted'}
+                          </p>
+                          <p>
+                            <span className="text-muted-foreground">Admin notification:</span>{' '}
+                            {selectedCandidate.emailStatus.recruiters.accepted
+                              ? selectedCandidate.emailStatus.recruiters.queued
+                                ? 'Queued; waiting for email quota'
+                                : 'Accepted for sending'
+                              : selectedCandidate.emailStatus.recruiters.error || 'Not accepted'}
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="mt-2 text-sm text-muted-foreground">
+                          Email request results are not recorded for this application.
+                        </p>
+                      )}
+                      <p className="mt-2 text-xs text-muted-foreground">
+                        “Accepted for sending” confirms the mail service accepted the request; it
+                        does not confirm inbox delivery.
+                      </p>
+                    </div>
                     <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4">
                       <p className="text-xs font-semibold text-blue-900">Personal details available in the recruiter summary</p>
                       <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
@@ -2617,7 +2716,7 @@ export function RecruiterDashboardPage() {
                         {selectedCandidate.generatedPdfUrl && (
                           <>
                             <a href={selectedCandidate.generatedPdfUrl} target="_blank" rel="noreferrer"><Button type="button" size="sm" variant="outline"><Eye className="h-4 w-4" />View candidate PDF</Button></a>
-                            <a href={selectedCandidate.generatedPdfUrl} target="_blank" rel="noreferrer" download><Button type="button" size="sm" variant="outline"><Download className="h-4 w-4" />Download PDF</Button></a>
+                            <a href={selectedCandidate.generatedPdfDownloadUrl || selectedCandidate.generatedPdfUrl} target="_blank" rel="noreferrer" download><Button type="button" size="sm" variant="outline"><Download className="h-4 w-4" />Download PDF</Button></a>
                           </>
                         )}
                       </div>
@@ -2678,12 +2777,13 @@ export function RecruiterDashboardPage() {
                 )}
 
                 {candidateProfileTab === 'education' && (
-                  <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-4">
+                    <div className="grid gap-3 sm:grid-cols-2">
                     {[
                       { title: 'Undergraduate', school: selectedCandidate.collegeName, detail: `${selectedCandidate.degree} · ${selectedCandidate.branch}`, result: `CGPA ${selectedCandidate.cgpa} · Passing ${selectedCandidate.passingYear}` },
-                      { title: '10th', school: 'Secondary education', detail: 'School name is not returned by the recruiter dashboard API', result: `${selectedCandidate.tenthPercentage}%` },
-                      { title: '12th / Diploma', school: 'Higher secondary education', detail: 'Institution name is not returned by the recruiter dashboard API', result: `${selectedCandidate.twelfthPercentage}%` },
-                      { title: 'MPE cut-off', school: 'Entrance assessment', detail: 'Math + Physics + Entrance', result: `${selectedCandidate.mpeCutOff} / 200` },
+                      { title: '10th', school: selectedCandidate.tenthSchoolName || 'Secondary education', detail: `${selectedCandidate.tenthBoard || 'Board not provided'} · ${selectedCandidate.tenthMedium || 'Medium not provided'} · ${selectedCandidate.tenthPassingYear || 'Year not provided'}`, result: `${selectedCandidate.tenthMarksObtained}/${selectedCandidate.tenthTotalMarks} · ${selectedCandidate.tenthPercentage}%` },
+                      { title: '12th / Diploma', school: selectedCandidate.twelfthInstitutionName || 'Higher secondary education', detail: `${selectedCandidate.twelfthBoard || 'Board not provided'} · ${selectedCandidate.twelfthStream || 'Stream not provided'} · ${selectedCandidate.twelfthPassingYear || 'Year not provided'}`, result: `${selectedCandidate.twelfthMarksObtained}/${selectedCandidate.twelfthTotalMarks} · ${selectedCandidate.twelfthPercentage}%` },
+                      { title: 'MPE cut-off', school: 'Entrance assessment', detail: 'Mathematics + Physics + Entrance', result: `${selectedCandidate.mpeCutOff} / 200` },
                     ].map((item) => (
                       <div key={item.title} className="rounded-xl border border-border/70 p-4">
                         <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{item.title}</p>
@@ -2692,9 +2792,43 @@ export function RecruiterDashboardPage() {
                         <p className="mt-3 text-sm font-medium">{item.result}</p>
                       </div>
                     ))}
-                    <p className="sm:col-span-2 text-xs text-muted-foreground">
-                      Only academic fields returned by the existing recruiter dashboard API are shown.
-                    </p>
+                    </div>
+                    <div className="rounded-xl border border-border/70 p-4">
+                      <h4 className="font-semibold">MPC subject marks</h4>
+                      <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+                        {[
+                          ['Mathematics', selectedCandidate.mpcMarks?.mathematicsObtained, selectedCandidate.mpcMarks?.mathematicsTotal],
+                          ['Physics', selectedCandidate.mpcMarks?.physicsObtained, selectedCandidate.mpcMarks?.physicsTotal],
+                          ['Chemistry', selectedCandidate.mpcMarks?.chemistryObtained, selectedCandidate.mpcMarks?.chemistryTotal],
+                          ['English', selectedCandidate.mpcMarks?.englishObtained, selectedCandidate.mpcMarks?.englishTotal],
+                          ['Computer Science', selectedCandidate.mpcMarks?.computerScienceObtained, selectedCandidate.mpcMarks?.computerScienceTotal],
+                        ].map(([label, obtained, total]) => (
+                          <p key={String(label)}>{String(label)}: {obtained || '—'} / {total || '—'}</p>
+                        ))}
+                      </div>
+                      <div className="mt-3 grid gap-2 rounded-lg bg-muted/40 p-3 text-xs sm:grid-cols-3">
+                        <p>MPC aggregate: <strong>{aggregateMarksPercentage(selectedCandidate.mpcMarks, ['mathematicsObtained', 'physicsObtained', 'chemistryObtained'])}</strong></p>
+                        <p>Science aggregate: <strong>{aggregateMarksPercentage(selectedCandidate.mpcMarks, ['physicsObtained', 'chemistryObtained'])}</strong></p>
+                        <p>Total academic percentage: <strong>{aggregateMarksPercentage(selectedCandidate.mpcMarks, ['mathematicsObtained', 'physicsObtained', 'chemistryObtained', 'englishObtained', 'computerScienceObtained'])}</strong></p>
+                      </div>
+                      <p className="mt-3 text-xs text-muted-foreground">
+                        Semester CGPA: {(selectedCandidate.semesterCgpas || []).map((cgpa, index) => cgpa === '' ? null : `Sem ${index + 1}: ${cgpa}`).filter(Boolean).join(' · ') || 'Not provided'}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-border/70 p-4">
+                      <h4 className="font-semibold">Entrance examination snapshot</h4>
+                      <p className="mt-2 text-sm">
+                        {selectedCandidate.entranceExams?.examTypes?.includes('Not Attempted')
+                          ? 'Not Attempted'
+                          : (selectedCandidate.entranceExams?.examTypes || []).map((exam) => {
+                              if (exam === 'JEE Main') return `JEE Main ${selectedCandidate.entranceExams.jeeMainYear}: ${selectedCandidate.entranceExams.jeeMainPercentile} percentile, score ${selectedCandidate.entranceExams.jeeMainScore}, AIR ${selectedCandidate.entranceExams.jeeMainRank}`
+                              if (exam === 'JEE Advanced') return `JEE Advanced ${selectedCandidate.entranceExams.jeeAdvancedYear}: score ${selectedCandidate.entranceExams.jeeAdvancedScore}, rank ${selectedCandidate.entranceExams.jeeAdvancedRank}`
+                              if (exam === 'BITSAT') return `BITSAT ${selectedCandidate.entranceExams.bitsatYear}: ${selectedCandidate.entranceExams.bitsatScore}`
+                              if (exam === 'Other') return `${selectedCandidate.entranceExams.otherExamName}: ${selectedCandidate.entranceExams.otherExamScore}, rank ${selectedCandidate.entranceExams.otherExamRank}`
+                              return exam
+                            }).join(' · ') || 'No entrance exam details provided'}
+                      </p>
+                    </div>
                   </div>
                 )}
 
@@ -2708,7 +2842,12 @@ export function RecruiterDashboardPage() {
                         ))}
                       </div>
                     </div>
-                    <p className="text-xs text-muted-foreground">Certification details are not included in the recruiter summary API response.</p>
+                    {selectedCandidate.certifications && (
+                      <div>
+                        <h4 className="mb-1 text-sm font-semibold">Certifications</h4>
+                        <p className="whitespace-pre-wrap text-sm text-muted-foreground">{selectedCandidate.certifications}</p>
+                      </div>
+                    )}
                     <div>
                       <h4 className="mb-2 text-sm font-semibold">All listed skills</h4>
                       <div className="flex flex-wrap gap-1.5">
@@ -2814,16 +2953,29 @@ export function RecruiterDashboardPage() {
                       </button>
                     )}
                     {selectedCandidate.generatedPdfUrl && (
-                      <a
-                        href={selectedCandidate.generatedPdfUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded-xl border border-border/70 p-4 hover:bg-muted/40"
+                      <button
+                        type="button"
+                        onClick={() => setPreviewResumeUrl(selectedCandidate.generatedPdfUrl || null)}
+                        className="rounded-xl border border-border/70 p-4 text-left hover:bg-muted/40"
                       >
                         <span className="flex items-center gap-2 font-semibold"><FileText className="h-4 w-4 text-emerald-600" />Application PDF <ExternalLink className="h-3 w-3" /></span>
-                        <span className="mt-1 block text-xs text-muted-foreground">Open generated application PDF</span>
-                      </a>
+                        <span className="mt-1 block text-xs text-muted-foreground">Preview generated application PDF</span>
+                      </button>
                     )}
+                    {Object.entries(selectedCandidate.academicDocuments || {}).map(([key, links]) => (
+                      links?.previewUrl && (
+                        <a key={key} href={links.downloadUrl || links.previewUrl} target="_blank" rel="noreferrer" className="rounded-xl border border-border/70 p-4 hover:bg-muted/40">
+                          <span className="flex items-center gap-2 font-semibold"><FileText className="h-4 w-4 text-primary" />{key.replace(/([A-Z])/g, ' $1')}</span>
+                          <span className="mt-1 block text-xs text-muted-foreground">Open or download</span>
+                        </a>
+                      )
+                    ))}
+                    {(selectedCandidate.extraCurricularFiles || []).map((file) => (
+                      <a key={file.fileName} href={file.downloadUrl || file.previewUrl} target="_blank" rel="noreferrer" className="rounded-xl border border-border/70 p-4 hover:bg-muted/40">
+                        <span className="flex items-center gap-2 font-semibold"><FileText className="h-4 w-4 text-primary" />{file.fileName}</span>
+                        <span className="mt-1 block text-xs text-muted-foreground">Activity certificate</span>
+                      </a>
+                    ))}
                     {!selectedCandidate.photoUrl && !selectedCandidate.resumeUrl && !selectedCandidate.generatedPdfUrl && (
                       <p className="sm:col-span-2 py-8 text-center text-sm text-muted-foreground">No document links returned.</p>
                     )}

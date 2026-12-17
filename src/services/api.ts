@@ -1,4 +1,5 @@
 import { PROGRAM_INFO } from '@/lib/constants'
+import { centralAuth } from '@/services/central-client'
 import { normalizePhone, sanitizeText } from '@/lib/utils'
 import {
   generateCandidateApplicationPdfBase64,
@@ -11,14 +12,44 @@ import {
   SubmissionResult,
 } from '@/types/application'
 
-const SCRIPT_URL = import.meta.env.VITE_GOOGLE_SCRIPT_URL as string | undefined
-const RECRUITER_KEY =
-  (import.meta.env.VITE_RECRUITER_ACCESS_KEY as string | undefined) || 'TGAI-ADMIN-2028'
-
 const LOCAL_SUBMISSIONS_KEY = 'trustgrid_local_submissions_v2'
 const LEGACY_SUBMISSIONS_KEY = 'trustgrid_local_submissions_v1'
 const RATE_LIMIT_KEY = 'trustgrid_last_submit_ts_v1'
 const RATE_LIMIT_WINDOW_MS = 15_000
+
+async function getClientIpAddress(): Promise<string | null> {
+  const controller = new AbortController()
+  const timeoutId = window.setTimeout(() => controller.abort(), 1500)
+  let response: Response
+  try {
+    response = await fetch('/api/client-ip', {
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+  } catch {
+    return null
+  } finally {
+    window.clearTimeout(timeoutId)
+  }
+  if (!response.ok) return null
+
+  let result: unknown
+  try {
+    result = await response.json()
+  } catch {
+    return null
+  }
+  if (
+    typeof result !== 'object' ||
+    result === null ||
+    !('ipAddress' in result) ||
+    typeof result.ipAddress !== 'string' ||
+    !result.ipAddress.trim()
+  ) {
+    return null
+  }
+  return result.ipAddress.trim()
+}
 
 function getLocalSubmissions(): RecruiterCandidateRecord[] {
   try {
@@ -33,40 +64,15 @@ function getLocalSubmissions(): RecruiterCandidateRecord[] {
   }
 }
 
-export function isLiveBackendConfigured(): boolean {
-  return Boolean(
-    SCRIPT_URL &&
-      SCRIPT_URL.startsWith('https://script.google.com/') &&
-      !SCRIPT_URL.includes('YOUR_DEPLOYMENT_ID')
-  )
-}
-
 export async function createApplicationDraft(details: {
   fullName: string
   email: string
   mobileNumber: string
 }): Promise<string> {
-  if (!isLiveBackendConfigured() || !SCRIPT_URL) {
-    throw new Error(
-      'Google Sheets is not configured. This application cannot be started until the live backend is set up.'
-    )
-  }
-
-  let response: Response
-  try {
-    response = await fetch(SCRIPT_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action: 'createApplicationDraft', personalDetails: details }),
-    })
-  } catch {
-    throw new Error('Unable to create a draft with Google Sheets. Please try again.')
-  }
-
-  if (!response.ok) {
-    throw new Error(`Backend responded with status ${response.status}`)
-  }
-  const result = await response.json()
+  const result = await centralAuth.sheet({
+    action: 'createApplicationDraft',
+    personalDetails: details,
+  })
   if (!result.success || !result.applicationId) {
     throw new Error(result.message || 'The server could not create your draft.')
   }
@@ -77,13 +83,11 @@ export async function sendUndertakingAcceptanceEmail(
   values: ApplicationFormValues,
   draftApplicationId: string | undefined,
   logoSrc = '/trustgrid-logo.png'
-): Promise<void> {
+): Promise<{ emailSent: boolean; emailQueued: boolean; message?: string }> {
   if (!draftApplicationId) {
     throw new Error('Your application draft is missing. Please restart the application.')
   }
-  if (!isLiveBackendConfigured() || !SCRIPT_URL) {
-    throw new Error('Google Sheets is not configured. The undertaking email cannot be sent.')
-  }
+  const agreementIpAddress = await getClientIpAddress()
 
   const acceptedValues: ApplicationFormValues = {
     ...values,
@@ -97,36 +101,28 @@ export async function sendUndertakingAcceptanceEmail(
     logoSrc
   )
 
-  let response: Response
-  try {
-    response = await fetch(SCRIPT_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({
-        action: 'sendUndertakingEmail',
-        applicationId: draftApplicationId,
-        personalDetails: {
-          fullName: sanitizeText(values.fullName),
-          email: sanitizeText(values.email).toLowerCase(),
-          mobileNumber: normalizePhone(values.mobileNumber),
-        },
-        undertakingPdf: {
-          fileName: `${draftApplicationId}-Undertaking-Consent.pdf`,
-          mimeType: 'application/pdf',
-          base64: undertakingPdfBase64,
-        },
-      }),
-    })
-  } catch {
-    throw new Error('Unable to reach Google Sheets to send the undertaking email. Please retry.')
-  }
-
-  if (!response.ok) {
-    throw new Error(`Backend responded with status ${response.status}`)
-  }
-  const result = await response.json()
-  if (!result.success || result.emailStatus?.accepted !== true) {
+  const result = await centralAuth.sheet({
+    action: 'sendUndertakingEmail',
+    applicationId: draftApplicationId,
+    personalDetails: {
+      fullName: sanitizeText(values.fullName),
+      email: sanitizeText(values.email).toLowerCase(),
+      mobileNumber: normalizePhone(values.mobileNumber),
+    },
+    agreement: { ipAddress: agreementIpAddress },
+    undertakingPdf: {
+      fileName: `${draftApplicationId}-Undertaking-Consent.pdf`,
+      mimeType: 'application/pdf',
+      base64: undertakingPdfBase64,
+    },
+  })
+  if (!result.success || result.consentRecorded !== true) {
     throw new Error(result.message || 'The undertaking email request was not accepted.')
+  }
+  return {
+    emailSent: result.emailStatus?.sent === true,
+    emailQueued: result.emailStatus?.queued === true,
+    message: result.emailStatus?.message || result.message,
   }
 }
 
@@ -135,6 +131,15 @@ function sanitizePayload(
   generatedPdfBase64: string | undefined,
   undertakingPdfBase64: string
 ) {
+  const serializeAsset = (asset: ApplicationFormValues['photoFile']) =>
+    asset
+      ? {
+          fileName: sanitizeText(asset.fileName),
+          mimeType: asset.mimeType,
+          size: asset.size,
+          base64: asset.base64,
+        }
+      : null
   const extra = values.extraCurricular || {}
   const sanitizedExtra: ExtraCurricularDetails = {
     leadershipPositions: sanitizeText(extra.leadershipPositions || ''),
@@ -184,14 +189,20 @@ function sanitizePayload(
         board: sanitizeText(values.tenthBoard),
         passingYear: Number(values.tenthPassingYear),
         percentage: Number(values.tenthPercentage),
+        medium: sanitizeText(values.tenthMedium),
+        marksObtained: Number(values.tenthMarksObtained),
+        totalMarks: Number(values.tenthTotalMarks),
         scoreType: 'Percentage',
         score: Number(values.tenthPercentage),
       },
       twelfth: {
         institutionName: sanitizeText(values.twelfthInstitutionName),
         board: sanitizeText(values.twelfthBoard),
+        stream: sanitizeText(values.twelfthStream),
         passingYear: Number(values.twelfthPassingYear),
         percentage: Number(values.twelfthPercentage),
+        marksObtained: Number(values.twelfthMarksObtained),
+        totalMarks: Number(values.twelfthTotalMarks),
         mpeCutOff: Number(values.mpeCutOff),
         scoreType: 'Percentage',
         score: Number(values.twelfthPercentage),
@@ -217,6 +228,12 @@ function sanitizePayload(
       currentBacklogs: Number(values.currentBacklogs),
       historyOfBacklogs: values.historyOfBacklogs,
       academicGap: values.academicGap,
+      semesterCgpas: values.semesterCgpas.map((value) => (value === '' ? '' : Number(value))),
+      mpcMarks: values.mpcMarks,
+      entranceExams: {
+        ...values.entranceExams,
+        otherExamName: sanitizeText(values.entranceExams.otherExamName || ''),
+      },
     },
     skills: {
       programmingLanguages: values.programmingLanguages,
@@ -238,6 +255,12 @@ function sanitizePayload(
       },
     },
     extraCurricular: sanitizedExtra,
+    extraCurricularFiles: values.extraCurricularFiles.map((file) => ({
+      fileName: sanitizeText(file.fileName),
+      mimeType: file.mimeType,
+      size: file.size,
+      base64: file.base64,
+    })),
     projects: values.projects.map((p) => ({
       title: sanitizeText(p.title),
       techStack: sanitizeText(p.techStack),
@@ -273,21 +296,21 @@ function sanitizePayload(
     },
     files: {
       photo: values.photoFile
-        ? {
-            fileName: values.photoFile.fileName,
-            mimeType: values.photoFile.mimeType,
-            size: values.photoFile.size,
-            base64: values.photoFile.base64,
-          }
+        ? serializeAsset(values.photoFile)
         : null,
-      resume: values.resumeFile
-        ? {
-            fileName: values.resumeFile.fileName,
-            mimeType: values.resumeFile.mimeType,
-            size: values.resumeFile.size,
-            base64: values.resumeFile.base64,
-          }
-        : null,
+      resume: serializeAsset(values.resumeFile),
+      academicDocuments: {
+        tenthMarksheet: serializeAsset(values.tenthMarksheetFile),
+        tenthTransferCertificate: serializeAsset(values.tenthTransferCertificateFile),
+        twelfthMarksheet: serializeAsset(values.twelfthMarksheetFile),
+        twelfthTransferCertificate: serializeAsset(values.twelfthTransferCertificateFile),
+      },
+      extraCurricularFiles: values.extraCurricularFiles.map((file) => ({
+        fileName: sanitizeText(file.fileName),
+        mimeType: file.mimeType,
+        size: file.size,
+        base64: file.base64,
+      })),
       generatedPdf: generatedPdfBase64
         ? {
             fileName: 'Candidate-Application.pdf',
@@ -313,12 +336,6 @@ export async function submitApplication(
   if (values.websiteTrap && values.websiteTrap.trim().length > 0) {
     throw new Error('Automated spam submission detected and blocked.')
   }
-  if (!isLiveBackendConfigured() || !SCRIPT_URL) {
-    throw new Error(
-      'Google Sheets is not configured. Your application was not submitted; please contact the recruitment team.'
-    )
-  }
-
   // Client-side rate limiting guard
   try {
     const lastTs = Number(localStorage.getItem(RATE_LIMIT_KEY) || '0')
@@ -331,7 +348,7 @@ export async function submitApplication(
 
   const preAssignedId = draftApplicationId || 'TGAI-GETG3-2028-PENDING'
   const submissionTimestamp = new Date().toISOString()
-  let generatedPdfBase64: string | undefined
+  let generatedPdfBase64: string
   try {
     generatedPdfBase64 = await generateCandidateApplicationPdfBase64(
       values,
@@ -339,8 +356,9 @@ export async function submitApplication(
       submissionTimestamp,
       logoSrc
     )
-  } catch {
-    generatedPdfBase64 = undefined
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'Unknown PDF generation error.'
+    throw new Error(`Unable to generate your application PDF. ${reason}`)
   }
 
   let undertakingPdfBase64: string
@@ -357,32 +375,25 @@ export async function submitApplication(
   }
 
   const sanitized = sanitizePayload(values, generatedPdfBase64, undertakingPdfBase64)
-
-  let response: Response
-  try {
-    response = await fetch(SCRIPT_URL, {
-      method: 'POST',
-      // Use text/plain to prevent CORS preflight OPTIONS failure on Google Apps Script Web Apps
-      headers: {
-        'Content-Type': 'text/plain;charset=utf-8',
-      },
-      body: JSON.stringify({
-        action: 'submitApplication',
-        draftApplicationId,
-        payload: sanitized,
-      }),
-    })
-  } catch {
-    throw new Error(
-      'Unable to reach Google Apps Script backend (403 / CORS blocked). In Apps Script: save Code.gs, run getOrInitSheet_ to authorize, and deploy a New version with "Who has access: Anyone".'
-    )
+  const uploadedFiles = [
+    values.photoFile,
+    values.resumeFile,
+    values.tenthMarksheetFile,
+    values.tenthTransferCertificateFile,
+    values.twelfthMarksheetFile,
+    values.twelfthTransferCertificateFile,
+    ...values.extraCurricularFiles,
+  ]
+  const totalUploadBytes = uploadedFiles.reduce((total, file) => total + (file?.size || 0), 0)
+  if (totalUploadBytes > 20 * 1024 * 1024) {
+    throw new Error('Your selected uploads exceed the 20 MB combined limit. Remove or compress files and retry.')
   }
 
-  if (!response.ok) {
-    throw new Error(`Backend responded with status ${response.status}`)
-  }
-
-  const result = await response.json()
+  const result = await centralAuth.sheet({
+    action: 'submitApplication',
+    draftApplicationId,
+    payload: sanitized,
+  })
   if (!result.success) {
     throw new Error(result.message || 'Submission rejected by server validation.')
   }
@@ -406,6 +417,7 @@ export async function submitApplication(
     photoUrl: result.photoUrl || '',
     resumeUrl: result.resumeUrl || '',
     generatedPdfUrl: result.generatedPdfUrl || '',
+    generatedPdfDownloadUrl: result.generatedPdfDownloadUrl || '',
     applicationSnapshot: snapshotCopy,
     mode: 'live',
     emailStatus: result.emailStatus,
@@ -417,27 +429,7 @@ export async function fetchRecruiterCandidates(): Promise<{
   candidates: RecruiterCandidateRecord[]
   source: 'live'
 }> {
-  if (!isLiveBackendConfigured() || !SCRIPT_URL) {
-    throw new Error('Google Sheets is not configured. Live candidate records are unavailable.')
-  }
-
-  if (!RECRUITER_KEY) {
-    throw new Error('Recruiter access is not configured for the Google Sheets backend.')
-  }
-
-  const url = `${SCRIPT_URL}?action=listApplications&adminKey=${encodeURIComponent(
-    RECRUITER_KEY
-  )}`
-  let response: Response
-  try {
-    response = await fetch(url)
-  } catch {
-    throw new Error('Unable to reach Google Sheets. Check the Apps Script deployment and network.')
-  }
-  if (!response.ok) {
-    throw new Error(`Google Sheets backend responded with status ${response.status}.`)
-  }
-  const data = await response.json()
+  const data = await centralAuth.sheet({ action: 'listApplications' })
   if (!data.success || !Array.isArray(data.applications)) {
     throw new Error(data.message || 'Google Sheets returned an invalid applicant list.')
   }
@@ -450,45 +442,13 @@ export async function deleteRecruiterCandidate(applicationId: string): Promise<v
   )
   localStorage.setItem(LOCAL_SUBMISSIONS_KEY, JSON.stringify(existing))
 
-  if (isLiveBackendConfigured() && SCRIPT_URL) {
-    try {
-      await fetch(SCRIPT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'deleteApplication',
-          adminKey: RECRUITER_KEY,
-          applicationId,
-        }),
-      })
-    } catch {
-      // Ignore network errors on optional remote delete
-    }
-  }
+  await centralAuth.sheet({ action: 'deleteApplication', applicationId })
 }
 
 export async function clearAllRecruiterCandidates(): Promise<void> {
-  if (isLiveBackendConfigured() && SCRIPT_URL) {
-    try {
-      const response = await fetch(SCRIPT_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          action: 'clearAllApplications',
-          adminKey: RECRUITER_KEY,
-        }),
-      })
-      if (!response.ok) {
-        throw new Error(`Backend responded with status ${response.status}`)
-      }
-      const result = await response.json()
-      if (!result.success) {
-        throw new Error(result.message || 'The server could not clear candidate records.')
-      }
-    } catch (error) {
-      if (error instanceof Error) throw error
-      throw new Error('Unable to clear candidate records from Google Sheets.')
-    }
+  const result = await centralAuth.sheet({ action: 'clearAllApplications' })
+  if (!result.success) {
+    throw new Error(result.message || 'The server could not clear candidate records.')
   }
 
   localStorage.removeItem(LEGACY_SUBMISSIONS_KEY)

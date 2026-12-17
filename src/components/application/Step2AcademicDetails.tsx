@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { UseFormReturn } from 'react-hook-form'
 import {
   CheckCircle2,
@@ -8,7 +8,8 @@ import {
   Trash2,
   UploadCloud,
 } from 'lucide-react'
-import { ApplicationFormValues } from '@/types/application'
+import { ApplicationFormValues, MpcSubjectMarks } from '@/types/application'
+import { PROGRAM_INFO } from '@/lib/constants'
 import { cn, fileToBase64, formatBytes } from '@/lib/utils'
 import { FieldWrapper } from '@/components/application/FieldWrapper'
 import { Input } from '@/components/ui/input'
@@ -33,6 +34,7 @@ export function Step2AcademicDetails({ form }: StepProps) {
     register,
     setValue,
     clearErrors,
+    trigger,
     watch,
     formState: { errors },
   } = form
@@ -48,6 +50,116 @@ export function Step2AcademicDetails({ form }: StepProps) {
   const historyOfBacklogs = values.historyOfBacklogs
   const academicGap = values.academicGap
   const currentYear = new Date().getFullYear()
+  const graduationYearLimit = PROGRAM_INFO.cohortYear
+
+  useEffect(() => {
+    const tenthObtained = Number(values.tenthMarksObtained)
+    const tenthTotal = Number(values.tenthTotalMarks)
+    if (tenthTotal > 0 && tenthObtained >= 0 && tenthObtained <= tenthTotal) {
+      const percentage = Number(((tenthObtained / tenthTotal) * 100).toFixed(2))
+      if (percentage !== Number(values.tenthPercentage)) {
+        setValue('tenthPercentage', percentage, { shouldValidate: true, shouldDirty: true })
+      }
+    }
+
+    const twelfthObtained = Number(values.twelfthMarksObtained)
+    const twelfthTotal = Number(values.twelfthTotalMarks)
+    if (twelfthTotal > 0 && twelfthObtained >= 0 && twelfthObtained <= twelfthTotal) {
+      const percentage = Number(((twelfthObtained / twelfthTotal) * 100).toFixed(2))
+      if (percentage !== Number(values.twelfthPercentage)) {
+        setValue('twelfthPercentage', percentage, { shouldValidate: true, shouldDirty: true })
+      }
+    }
+    void trigger([
+      'tenthMarksObtained',
+      'tenthTotalMarks',
+      'twelfthMarksObtained',
+      'twelfthTotalMarks',
+    ])
+  }, [
+    setValue,
+    trigger,
+    values.tenthMarksObtained,
+    values.tenthTotalMarks,
+    values.tenthPercentage,
+    values.twelfthMarksObtained,
+    values.twelfthTotalMarks,
+    values.twelfthPercentage,
+  ])
+
+  const processAcademicDocument = async (
+    fieldName:
+      | 'tenthMarksheetFile'
+      | 'tenthTransferCertificateFile'
+      | 'twelfthMarksheetFile'
+      | 'twelfthTransferCertificateFile',
+    file: File
+  ) => {
+    if (
+      !['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
+      file.size > 10 * 1024 * 1024
+    ) {
+      toast({
+        type: 'error',
+        title: 'Document not accepted',
+        description: 'Choose a PDF or JPG/PNG/WEBP image up to 10 MB.',
+      })
+      return
+    }
+    try {
+      const base64 = await fileToBase64(file)
+      setValue(
+        fieldName,
+        { fileName: file.name, mimeType: file.type, size: file.size, base64 },
+        { shouldValidate: true, shouldDirty: true }
+      )
+      clearErrors(fieldName)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'The document could not be read.'
+      toast({ type: 'error', title: 'Upload failed', description: message })
+    }
+  }
+
+  const mpcRows = [
+    ['Mathematics', 'mathematicsObtained', 'mathematicsTotal'],
+    ['Physics', 'physicsObtained', 'physicsTotal'],
+    ['Chemistry', 'chemistryObtained', 'chemistryTotal'],
+    ['English', 'englishObtained', 'englishTotal'],
+    ['Computer Science (optional)', 'computerScienceObtained', 'computerScienceTotal'],
+  ] as const
+  const aggregatePercent = (
+    subjects: readonly (readonly [string, keyof MpcSubjectMarks, keyof MpcSubjectMarks])[]
+  ) => {
+    const marks = subjects.reduce(
+      (result, [, obtainedField, totalField]) => {
+        const obtained = Number(values.mpcMarks?.[obtainedField] || 0)
+        const total = Number(values.mpcMarks?.[totalField] || 0)
+        if (total > 0) {
+          result.obtained += obtained
+          result.total += total
+        }
+        return result
+      },
+      { obtained: 0, total: 0 }
+    )
+    return marks.total > 0 ? `${((marks.obtained / marks.total) * 100).toFixed(2)}%` : '—'
+  }
+  const mpcAggregate = aggregatePercent(mpcRows.slice(0, 3))
+  const scienceAggregate = aggregatePercent(mpcRows.slice(1, 3))
+  const totalAcademicPercentage = aggregatePercent(mpcRows)
+
+  const examTypes = values.entranceExams?.examTypes || []
+  const toggleExamType = (examType: string, checked: boolean) => {
+    const updated = checked
+      ? examType === 'Not Attempted'
+        ? ['Not Attempted']
+        : [...examTypes.filter((item) => item !== 'Not Attempted'), examType]
+      : examTypes.filter((item) => item !== examType)
+    setValue('entranceExams.examTypes', updated as typeof examTypes, {
+      shouldValidate: true,
+      shouldDirty: true,
+    })
+  }
 
   const tenthFilled = Boolean(
     values.tenthSchoolName &&
@@ -160,7 +272,7 @@ export function Step2AcademicDetails({ form }: StepProps) {
           </div>
         </summary>
         <div className="border-t border-slate-200/80 bg-white p-5">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <FieldWrapper
               label="School Name"
               htmlFor="tenthSchoolName"
@@ -200,20 +312,86 @@ export function Step2AcademicDetails({ form }: StepProps) {
               />
             </FieldWrapper>
             <FieldWrapper
-              label="10th Percentage (%)"
+              label="Medium of Education"
+              htmlFor="tenthMedium"
+              required
+              error={errors.tenthMedium?.message}
+            >
+              <Input
+                id="tenthMedium"
+                placeholder="English / Telugu / Hindi"
+                {...register('tenthMedium')}
+              />
+            </FieldWrapper>
+            <FieldWrapper
+              label="Marks Obtained"
+              htmlFor="tenthMarksObtained"
+              required
+              error={errors.tenthMarksObtained?.message}
+            >
+              <Input
+                id="tenthMarksObtained"
+                type="number"
+                min={0}
+                step="any"
+                {...register('tenthMarksObtained')}
+              />
+            </FieldWrapper>
+            <FieldWrapper
+              label="Total Marks"
+              htmlFor="tenthTotalMarks"
+              required
+              error={errors.tenthTotalMarks?.message}
+            >
+              <Input
+                id="tenthTotalMarks"
+                type="number"
+                min={1}
+                step="any"
+                {...register('tenthTotalMarks')}
+              />
+            </FieldWrapper>
+            <FieldWrapper
+              label="Calculated Percentage"
               htmlFor="tenthPercentage"
               required
               error={errors.tenthPercentage?.message}
-              hint="Enter percentage from 0 to 100"
+            >
+              <Input id="tenthPercentage" type="number" readOnly {...register('tenthPercentage')} />
+            </FieldWrapper>
+            <FieldWrapper
+              label="10th Marksheet"
+              htmlFor="tenthMarksheetFile"
+              required
+              error={errors.tenthMarksheetFile?.message}
+              hint={values.tenthMarksheetFile?.fileName || 'PDF or image, up to 10 MB'}
             >
               <Input
-                id="tenthPercentage"
-                type="number"
-                step="0.01"
-                min={0}
-                max={100}
-                placeholder="94.5"
-                {...register('tenthPercentage')}
+                id="tenthMarksheetFile"
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  if (file) void processAcademicDocument('tenthMarksheetFile', file)
+                  event.target.value = ''
+                }}
+              />
+            </FieldWrapper>
+            <FieldWrapper
+              label="Transfer Certificate (Optional)"
+              htmlFor="tenthTransferCertificateFile"
+              error={errors.tenthTransferCertificateFile?.message}
+              hint={values.tenthTransferCertificateFile?.fileName || 'PDF or image, up to 10 MB'}
+            >
+              <Input
+                id="tenthTransferCertificateFile"
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  if (file) void processAcademicDocument('tenthTransferCertificateFile', file)
+                  event.target.value = ''
+                }}
               />
             </FieldWrapper>
           </div>
@@ -249,7 +427,7 @@ export function Step2AcademicDetails({ form }: StepProps) {
           </div>
         </summary>
         <div className="border-t border-slate-200/80 bg-white p-5">
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             <FieldWrapper
               label="Institution Name"
               htmlFor="twelfthInstitutionName"
@@ -276,6 +454,18 @@ export function Step2AcademicDetails({ form }: StepProps) {
               />
             </FieldWrapper>
             <FieldWrapper
+              label="Stream"
+              htmlFor="twelfthStream"
+              required
+              error={errors.twelfthStream?.message}
+            >
+              <Input
+                id="twelfthStream"
+                placeholder="MPC / BiPC / Diploma / Other"
+                {...register('twelfthStream')}
+              />
+            </FieldWrapper>
+            <FieldWrapper
               label="Year of Passing"
               htmlFor="twelfthPassingYear"
               required
@@ -290,20 +480,74 @@ export function Step2AcademicDetails({ form }: StepProps) {
               />
             </FieldWrapper>
             <FieldWrapper
-              label="12th Percentage (%)"
+              label="Marks Obtained"
+              htmlFor="twelfthMarksObtained"
+              required
+              error={errors.twelfthMarksObtained?.message}
+            >
+              <Input
+                id="twelfthMarksObtained"
+                type="number"
+                min={0}
+                step="any"
+                {...register('twelfthMarksObtained')}
+              />
+            </FieldWrapper>
+            <FieldWrapper
+              label="Total Marks"
+              htmlFor="twelfthTotalMarks"
+              required
+              error={errors.twelfthTotalMarks?.message}
+            >
+              <Input
+                id="twelfthTotalMarks"
+                type="number"
+                min={1}
+                step="any"
+                {...register('twelfthTotalMarks')}
+              />
+            </FieldWrapper>
+            <FieldWrapper
+              label="Calculated Percentage"
               htmlFor="twelfthPercentage"
               required
               error={errors.twelfthPercentage?.message}
-              hint="0 to 100"
+            >
+              <Input id="twelfthPercentage" type="number" readOnly {...register('twelfthPercentage')} />
+            </FieldWrapper>
+            <FieldWrapper
+              label="12th Marksheet"
+              htmlFor="twelfthMarksheetFile"
+              required
+              error={errors.twelfthMarksheetFile?.message}
+              hint={values.twelfthMarksheetFile?.fileName || 'PDF or image, up to 10 MB'}
             >
               <Input
-                id="twelfthPercentage"
-                type="number"
-                step="0.01"
-                min={0}
-                max={100}
-                placeholder="92.0"
-                {...register('twelfthPercentage')}
+                id="twelfthMarksheetFile"
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  if (file) void processAcademicDocument('twelfthMarksheetFile', file)
+                  event.target.value = ''
+                }}
+              />
+            </FieldWrapper>
+            <FieldWrapper
+              label="Transfer Certificate (Optional)"
+              htmlFor="twelfthTransferCertificateFile"
+              error={errors.twelfthTransferCertificateFile?.message}
+              hint={values.twelfthTransferCertificateFile?.fileName || 'PDF or image, up to 10 MB'}
+            >
+              <Input
+                id="twelfthTransferCertificateFile"
+                type="file"
+                accept=".pdf,.jpg,.jpeg,.png,.webp"
+                onChange={(event) => {
+                  const file = event.target.files?.[0]
+                  if (file) void processAcademicDocument('twelfthTransferCertificateFile', file)
+                  event.target.value = ''
+                }}
               />
             </FieldWrapper>
           </div>
@@ -328,6 +572,124 @@ export function Step2AcademicDetails({ form }: StepProps) {
           </div>
         </div>
       </details>
+
+      <section className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5">
+        <div>
+          <h3 className="font-display text-sm font-bold text-slate-900">MPC Subject-wise Marks</h3>
+          <p className="mt-1 text-xs text-slate-500">
+            Optional for MPC/equivalent applicants. Enter obtained and total marks; aggregates update as you type.
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {mpcRows.map(([subject, obtained, total]) => (
+            <div key={obtained} className="rounded-xl border border-slate-200 p-3">
+              <p className="mb-2 text-sm font-semibold">{subject}</p>
+              <div className="grid grid-cols-2 gap-2">
+                <FieldWrapper label="Obtained" htmlFor={`mpcMarks.${obtained}`} error={errors.mpcMarks?.[obtained]?.message}>
+                  <Input
+                    id={`mpcMarks.${obtained}`}
+                    type="number"
+                    min={0}
+                    step="any"
+                    {...register(`mpcMarks.${obtained}`)}
+                  />
+                </FieldWrapper>
+                <FieldWrapper label="Total" htmlFor={`mpcMarks.${total}`} error={errors.mpcMarks?.[total]?.message}>
+                  <Input
+                    id={`mpcMarks.${total}`}
+                    type="number"
+                    min={0}
+                    step="any"
+                    {...register(`mpcMarks.${total}`)}
+                  />
+                </FieldWrapper>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="grid gap-3 rounded-xl bg-slate-50 p-4 text-sm sm:grid-cols-3">
+          <p>MPC Aggregate: <strong>{mpcAggregate}</strong></p>
+          <p>Science Aggregate: <strong>{scienceAggregate}</strong></p>
+          <p>Total Academic Percentage: <strong>{totalAcademicPercentage}</strong></p>
+        </div>
+      </section>
+
+      <section className="space-y-4 rounded-2xl border border-slate-200/90 bg-white p-5">
+        <div>
+          <h3 className="font-display text-sm font-bold text-slate-900">Entrance Examinations</h3>
+          <p className="mt-1 text-xs text-slate-500">Choose every exam you appeared for, or select Not Attempted.</p>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+          {['JEE Main', 'JEE Advanced', 'BITSAT', 'Other', 'Not Attempted'].map((exam) => (
+            <label key={exam} className="flex items-center gap-2 rounded-lg border border-slate-200 p-3 text-sm">
+              <input
+                type="checkbox"
+                checked={examTypes.includes(exam)}
+                onChange={(event) => toggleExamType(exam, event.target.checked)}
+              />
+              {exam}
+            </label>
+          ))}
+        </div>
+        {errors.entranceExams?.examTypes?.message && (
+          <p role="alert" className="text-xs text-destructive">{errors.entranceExams.examTypes.message}</p>
+        )}
+        {examTypes.includes('JEE Main') && (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            {([
+              ['jeeMainYear', 'JEE Main Year'],
+              ['jeeMainAttempt', 'Attempt Number'],
+              ['jeeMainPercentile', 'Percentile'],
+              ['jeeMainScore', 'Score'],
+              ['jeeMainRank', 'AIR Rank'],
+            ] as const).map(([field, label]) => (
+              <FieldWrapper key={field} label={label} error={errors.entranceExams?.[field]?.message}>
+                <Input type="number" min={0} step="any" {...register(`entranceExams.${field}`)} />
+              </FieldWrapper>
+            ))}
+          </div>
+        )}
+        {examTypes.includes('JEE Advanced') && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            {([
+              ['jeeAdvancedYear', 'JEE Advanced Year'],
+              ['jeeAdvancedScore', 'Score'],
+              ['jeeAdvancedRank', 'Rank'],
+            ] as const).map(([field, label]) => (
+              <FieldWrapper key={field} label={label} error={errors.entranceExams?.[field]?.message}>
+                <Input type="number" min={0} step="any" {...register(`entranceExams.${field}`)} />
+              </FieldWrapper>
+            ))}
+          </div>
+        )}
+        {examTypes.includes('BITSAT') && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {([
+              ['bitsatYear', 'BITSAT Year'],
+              ['bitsatScore', 'BITSAT Score'],
+            ] as const).map(([field, label]) => (
+              <FieldWrapper key={field} label={label} error={errors.entranceExams?.[field]?.message}>
+                <Input type="number" min={0} step="any" {...register(`entranceExams.${field}`)} />
+              </FieldWrapper>
+            ))}
+          </div>
+        )}
+        {examTypes.includes('Other') && (
+          <div className="grid gap-3 sm:grid-cols-3">
+            <FieldWrapper label="Other Exam Name" error={errors.entranceExams?.otherExamName?.message}>
+              <Input {...register('entranceExams.otherExamName')} />
+            </FieldWrapper>
+            {([
+              ['otherExamScore', 'Score'],
+              ['otherExamRank', 'Rank'],
+            ] as const).map(([field, label]) => (
+              <FieldWrapper key={field} label={label} error={errors.entranceExams?.[field]?.message}>
+                <Input type="number" min={0} step="any" {...register(`entranceExams.${field}`)} />
+              </FieldWrapper>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Undergraduate Academic Profile Card */}
       <details className="group rounded-2xl border border-slate-200/90 bg-slate-50/40 overflow-hidden transition-all">
@@ -424,16 +786,32 @@ export function Step2AcademicDetails({ form }: StepProps) {
               htmlFor="ugPassingYear"
               required
               error={errors.ugPassingYear?.message}
-              hint={`Cannot exceed ${currentYear}`}
+              hint={`Cannot exceed ${graduationYearLimit}`}
             >
               <Input
                 id="ugPassingYear"
                 type="number"
-                max={currentYear}
-                placeholder={String(currentYear)}
+                max={graduationYearLimit}
+                placeholder={String(graduationYearLimit)}
                 {...register('ugPassingYear')}
               />
             </FieldWrapper>
+          </div>
+          <div className="mt-5 border-t border-slate-200 pt-4">
+            <h4 className="mb-3 text-sm font-semibold">Semester-wise Academic Performance (CGPA)</h4>
+            <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
+              {values.semesterCgpas.map((_, index) => (
+                <FieldWrapper key={index} label={`Semester ${index + 1}`} error={errors.semesterCgpas?.[index]?.message}>
+                  <Input
+                    type="number"
+                    min={0}
+                    max={10}
+                    step="0.01"
+                    {...register(`semesterCgpas.${index}`)}
+                  />
+                </FieldWrapper>
+              ))}
+            </div>
           </div>
         </div>
       </details>
@@ -483,10 +861,14 @@ export function Step2AcademicDetails({ form }: StepProps) {
                 {...register('pgCgpa')}
               />
             </FieldWrapper>
-            <FieldWrapper label="Passing Year" error={errors.pgPassingYear?.message}>
+            <FieldWrapper
+              label="Passing Year"
+              error={errors.pgPassingYear?.message}
+              hint={`Cannot exceed ${graduationYearLimit}`}
+            >
               <Input
                 type="number"
-                max={currentYear}
+                max={graduationYearLimit}
                 placeholder="Optional"
                 {...register('pgPassingYear')}
               />

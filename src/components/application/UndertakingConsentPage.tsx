@@ -28,7 +28,7 @@ import {
 interface UndertakingConsentPageProps {
   form: UseFormReturn<ApplicationFormValues>
   draftApplicationId: string | null
-  onAccept: () => void
+  onAccept: (emailSent: boolean, emailQueued: boolean, message?: string) => void
   onBack: () => void
 }
 
@@ -52,7 +52,7 @@ export function UndertakingConsentPage({
     if (!canProceed || isSendingEmail) return
     setIsSendingEmail(true)
     try {
-      await sendUndertakingAcceptanceEmail(
+      const emailResult = await sendUndertakingAcceptanceEmail(
         {
           ...form.getValues(),
           undertakingAccepted: true,
@@ -61,7 +61,7 @@ export function UndertakingConsentPage({
         draftApplicationId || undefined,
         logoSrc
       )
-      onAccept()
+      onAccept(emailResult.emailSent, emailResult.emailQueued, emailResult.message)
     } catch (error) {
       setEmailError(
         error instanceof Error ? error.message : 'Unable to send the undertaking email. Please retry.'
@@ -183,8 +183,15 @@ export function UndertakingConsentPage({
       </div>
 
       <p className="rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-xs leading-relaxed text-blue-900">
-        After accepting, we’ll email you a PDF copy of the undertaking. Once you complete and submit
-        your application, you’ll receive a separate final application confirmation email.
+        After accepting, we’ll attempt to email you a PDF copy of the undertaking. Daily email
+        limits may delay delivery; the email is queued for retry when the limit is reached. A
+        separate final application confirmation email is also attempted after submission.
+      </p>
+
+      <p className="rounded-xl border border-cyan-200 bg-cyan-50/70 p-3 text-xs leading-relaxed text-cyan-950">
+        Your acceptance time will be recorded with your agreement. Your public IP address may also
+        be recorded when available, but providing it is optional and its absence will not affect
+        your registration.
       </p>
 
       {/* Explicit Data Consent Checkbox */}
@@ -196,8 +203,8 @@ export function UndertakingConsentPage({
         />
         <span className="text-xs sm:text-sm font-medium text-foreground leading-relaxed">
           I explicitly consent to the collection, processing, evaluation, and authorized sharing of
-          my personal data, profile, project submissions, and assessment results by TRUSTGRID.AI and
-          its partner organizations for the purposes stated above.{' '}
+          my personal data, profile, project submissions, and assessment results by TRUSTGRID.AI
+          and its partner organizations for the purposes stated above.{' '}
           <span className="text-destructive">*</span>
         </span>
       </label>

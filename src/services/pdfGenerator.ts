@@ -1,4 +1,5 @@
 import { jsPDF } from 'jspdf'
+import QRCode from 'qrcode'
 import { PROGRAM_INFO } from '@/lib/constants'
 import { UNDERTAKING_CLAUSES } from '@/lib/undertaking'
 import { formatDateReadable } from '@/lib/utils'
@@ -72,6 +73,16 @@ export async function buildCandidateApplicationPdf(
   if (logoPng) {
     doc.addImage(logoPng, 'PNG', 15, 9, 24, 24)
   }
+  const candidatePhoto = values.photoFile?.previewUrl
+    ? await loadImageAsPngDataUrl(values.photoFile.previewUrl)
+    : null
+  if (candidatePhoto) doc.addImage(candidatePhoto, 'PNG', 155, 9, 20, 24)
+  const applicationQr = await QRCode.toDataURL(applicationId, {
+    errorCorrectionLevel: 'M',
+    margin: 1,
+    width: 128,
+  })
+  doc.addImage(applicationQr, 'PNG', 179, 9, 22, 22)
 
   doc.setTextColor(255, 255, 255)
   doc.setFont('helvetica', 'bold')
@@ -156,11 +167,11 @@ export async function buildCandidateApplicationPdf(
   drawSectionHeading('Academic Details')
   drawKeyValue(
     '10th Standard',
-    `${values.tenthSchoolName} (${values.tenthBoard}, ${values.tenthPassingYear}) — ${values.tenthPercentage}%`
+    `${values.tenthSchoolName} (${values.tenthBoard}, ${values.tenthPassingYear}) — ${values.tenthMarksObtained}/${values.tenthTotalMarks} (${values.tenthPercentage}%), Medium: ${values.tenthMedium}`
   )
   drawKeyValue(
     '12th / Diploma',
-    `${values.twelfthInstitutionName} (${values.twelfthBoard}, ${values.twelfthPassingYear}) — ${values.twelfthPercentage}% • MPE Cut-Off: ${values.mpeCutOff}/200`
+    `${values.twelfthInstitutionName} (${values.twelfthBoard}, ${values.twelfthStream}, ${values.twelfthPassingYear}) — ${values.twelfthMarksObtained}/${values.twelfthTotalMarks} (${values.twelfthPercentage}%) • MPE Cut-Off: ${values.mpeCutOff}/200`
   )
   drawKeyValue(
     'Undergraduate',
@@ -176,6 +187,42 @@ export async function buildCandidateApplicationPdf(
     'Backlogs & Gap',
     `Current Backlogs: ${values.currentBacklogs} • History: ${values.historyOfBacklogs} • Academic Gap: ${values.academicGap}`
   )
+  const semesterScores = (values.semesterCgpas || [])
+    .map((cgpa, index) => (cgpa === '' ? '' : `Sem ${index + 1}: ${cgpa}`))
+    .filter(Boolean)
+  drawKeyValue('Semester-wise CGPA', semesterScores.join(' • ') || 'Not provided')
+  const mpcMarks = values.mpcMarks
+  if (mpcMarks) {
+    drawKeyValue(
+      'MPC Subject Marks',
+      `Mathematics ${mpcMarks.mathematicsObtained}/${mpcMarks.mathematicsTotal} • Physics ${mpcMarks.physicsObtained}/${mpcMarks.physicsTotal} • Chemistry ${mpcMarks.chemistryObtained}/${mpcMarks.chemistryTotal} • English ${mpcMarks.englishObtained}/${mpcMarks.englishTotal} • Computer Science ${mpcMarks.computerScienceObtained}/${mpcMarks.computerScienceTotal}`
+    )
+  }
+  const entrance = values.entranceExams
+  drawKeyValue(
+    'Entrance Examinations',
+    entrance?.examTypes?.includes('Not Attempted')
+      ? 'Not Attempted'
+      : (entrance?.examTypes || []).map((exam) => {
+          if (exam === 'JEE Main') {
+            return `JEE Main ${entrance.jeeMainYear}: attempt ${entrance.jeeMainAttempt}, percentile ${entrance.jeeMainPercentile}, score ${entrance.jeeMainScore}, AIR ${entrance.jeeMainRank}`
+          }
+          if (exam === 'JEE Advanced') {
+            return `JEE Advanced ${entrance.jeeAdvancedYear}: score ${entrance.jeeAdvancedScore}, rank ${entrance.jeeAdvancedRank}`
+          }
+          if (exam === 'BITSAT') return `BITSAT ${entrance.bitsatYear}: score ${entrance.bitsatScore}`
+          if (exam === 'Other') {
+            return `${entrance.otherExamName}: score ${entrance.otherExamScore}, rank ${entrance.otherExamRank}`
+          }
+          return exam
+        }).join(' • ') || 'Not provided'
+  )
+  drawKeyValue('Academic Documents', [
+    values.tenthMarksheetFile?.fileName,
+    values.tenthTransferCertificateFile?.fileName,
+    values.twelfthMarksheetFile?.fileName,
+    values.twelfthTransferCertificateFile?.fileName,
+  ].filter(Boolean).join(', ') || 'Not provided')
 
   // 3. Technical Skills
   drawSectionHeading('Technical Skills')
@@ -192,6 +239,9 @@ export async function buildCandidateApplicationPdf(
   drawKeyValue('Technical Stack', stackSkills.join(', '))
   if (values.frameworksKnown) drawKeyValue('Frameworks', values.frameworksKnown)
   if (values.certifications) drawKeyValue('Certifications', values.certifications)
+  if (values.extraCurricularFiles.length) {
+    drawKeyValue('Activity Certificates', values.extraCurricularFiles.map((file) => file.fileName).join(', '))
+  }
   if (values.openSourceContributions) drawKeyValue('Open Source', values.openSourceContributions)
 
   // 4. Extra Curricular Activities

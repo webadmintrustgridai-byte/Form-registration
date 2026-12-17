@@ -1,6 +1,18 @@
 import { useState } from 'react'
 import { UseFormReturn } from 'react-hook-form'
-import { AlertCircle, FileCheck2, ShieldCheck } from 'lucide-react'
+import {
+  AlertCircle,
+  Award,
+  Briefcase,
+  ClipboardCheck,
+  FileCheck2,
+  FolderGit2,
+  GraduationCap,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  User,
+} from 'lucide-react'
 import { ApplicationFormValues } from '@/types/application'
 import { FieldWrapper } from '@/components/application/FieldWrapper'
 import { Input } from '@/components/ui/input'
@@ -21,6 +33,18 @@ interface StepProps {
   onGoFixIssues: (issue?: SubmissionIssue) => void
   onContinueEditing: () => void
 }
+
+const REVIEW_CARD_ACCENTS = [
+  { icon: 'bg-emerald-100 text-emerald-700', ribbon: 'from-emerald-400 to-teal-400' },
+  { icon: 'bg-indigo-100 text-indigo-700', ribbon: 'from-indigo-400 to-blue-400' },
+  { icon: 'bg-sky-100 text-sky-700', ribbon: 'from-sky-400 to-cyan-400' },
+  { icon: 'bg-amber-100 text-amber-700', ribbon: 'from-amber-400 to-orange-400' },
+  { icon: 'bg-teal-100 text-teal-700', ribbon: 'from-teal-400 to-emerald-400' },
+  { icon: 'bg-violet-100 text-violet-700', ribbon: 'from-violet-400 to-indigo-400' },
+  { icon: 'bg-cyan-100 text-cyan-700', ribbon: 'from-cyan-400 to-blue-400' },
+  { icon: 'bg-orange-100 text-orange-700', ribbon: 'from-orange-400 to-amber-400' },
+  { icon: 'bg-blue-100 text-blue-700', ribbon: 'from-blue-400 to-emerald-400' },
+] as const
 
 export function Step7Declaration({
   form,
@@ -65,6 +89,7 @@ export function Step7Declaration({
     {
       title: 'Personal Profile',
       section: 1,
+      icon: User,
       details: [
         values.fullName || 'Name not provided',
         values.email || 'Email not provided',
@@ -82,6 +107,7 @@ export function Step7Declaration({
     {
       title: '10th Academic Details',
       section: 2,
+      icon: GraduationCap,
       details: [
         `School: ${values.tenthSchoolName || 'Not provided'}`,
         `Board: ${values.tenthBoard || 'Not provided'}`,
@@ -92,6 +118,7 @@ export function Step7Declaration({
     {
       title: '12th Academic Details',
       section: 2,
+      icon: GraduationCap,
       details: [
         `Institution: ${values.twelfthInstitutionName || 'Not provided'}`,
         `Board: ${values.twelfthBoard || 'Not provided'}`,
@@ -102,6 +129,7 @@ export function Step7Declaration({
     {
       title: 'MPE Cut-Off',
       section: 2,
+      icon: Award,
       details: [
         `MPE Cut-Off (Math + Physics + Entrance): ${values.mpeCutOff !== undefined ? `${values.mpeCutOff} / 200` : 'Not provided'}`,
       ],
@@ -109,6 +137,7 @@ export function Step7Declaration({
     {
       title: 'Undergraduate Academic Details',
       section: 2,
+      icon: GraduationCap,
       details: [
         values.ugCollegeName || 'College not provided',
         values.ugUniversity || 'University not provided',
@@ -124,6 +153,7 @@ export function Step7Declaration({
     {
       title: 'Technical Skills',
       section: 3,
+      icon: SlidersHorizontal,
       details: [
         `Languages: ${values.programmingLanguages?.join(', ') || 'None selected'}`,
         `Frontend: ${values.frontendSkills?.join(', ') || 'None'}`,
@@ -137,11 +167,13 @@ export function Step7Declaration({
     {
       title: 'Extra Curricular Activities',
       section: 4,
+      icon: Sparkles,
       details: extraEntries.length ? extraEntries : ['No extra curricular activities added (Optional)'],
     },
     {
       title: 'Projects',
       section: 5,
+      icon: FolderGit2,
       details: values.projects?.length
         ? values.projects.map((project, index) =>
             [
@@ -159,6 +191,7 @@ export function Step7Declaration({
     {
       title: 'Experience',
       section: 6,
+      icon: Briefcase,
       details: [
         ...(values.internships?.length
           ? values.internships.map(
@@ -177,6 +210,7 @@ export function Step7Declaration({
     {
       title: 'Assessment',
       section: 7,
+      icon: ClipboardCheck,
       details: [
         values.problemSolvingRating || 'Problem-solving rating not selected',
         values.preferredDomain || 'Preferred domain not selected',
@@ -254,36 +288,108 @@ export function Step7Declaration({
         </div>
       )}
 
-      <div className="space-y-3">
-        <div className="flex items-center gap-2">
-          <FileCheck2 className="h-5 w-5 text-[#3B82F6]" />
-          <h3 className="font-display text-base font-semibold">Application Review Summary</h3>
-        </div>
-        {reviewSections.map((section) => (
-          <section
-            key={section.title}
-            className="rounded-2xl border border-border/80 bg-muted/20 p-4 sm:p-5"
+      <div className="space-y-3.5">
+        <div className="relative isolate overflow-hidden rounded-2xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50 via-white to-cyan-50 p-4 shadow-sm sm:p-5">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-500 via-cyan-400 to-blue-500"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute right-0 top-0 hidden h-full w-40 overflow-hidden sm:block"
           >
-            <div className="flex items-center justify-between gap-3">
-              <h4 className="font-display text-sm font-semibold">{section.title}</h4>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => onEditSection(section.section)}
-              >
-                Edit
-              </Button>
+            <span className="absolute -right-8 top-5 h-3 w-36 rotate-[-25deg] rounded-full bg-gradient-to-r from-blue-400/0 via-blue-300/40 to-cyan-300/0" />
+            <span className="absolute -right-10 top-12 h-2.5 w-40 rotate-[-25deg] rounded-full bg-gradient-to-r from-emerald-400/0 via-emerald-300/40 to-cyan-300/0" />
+          </div>
+          <div className="relative z-10 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-emerald-700 shadow-sm ring-1 ring-emerald-200/80">
+                <FileCheck2 className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <h3 className="font-display text-base font-bold text-slate-900">
+                  Application Review Summary
+                </h3>
+                <p className="text-xs text-slate-600">
+                  Check each section before submitting your application.
+                </p>
+              </div>
             </div>
-            <ul className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
-              {section.details.map((detail, index) => (
-                <li key={`${section.title}-${index}`} className="break-words">
-                  {detail}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
+            <span
+              className={cn(
+                'shrink-0 rounded-full px-3 py-1 text-xs font-semibold',
+                submissionIssues.length
+                  ? 'bg-amber-100 text-amber-800'
+                  : 'bg-emerald-100 text-emerald-800'
+              )}
+            >
+              {submissionIssues.length
+                ? `${submissionIssues.length} items need attention`
+                : 'Ready to submit'}
+            </span>
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          {reviewSections.map((section, index) => {
+            const Icon = section.icon
+            const accent = REVIEW_CARD_ACCENTS[index % REVIEW_CARD_ACCENTS.length]
+
+            return (
+              <section
+                key={section.title}
+                className="group relative isolate overflow-hidden rounded-2xl border border-border/80 bg-gradient-to-br from-background via-background to-muted/40 p-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-300/70 hover:shadow-md sm:p-5"
+              >
+                <div
+                  aria-hidden="true"
+                  className={cn(
+                    'absolute inset-y-0 left-0 w-1 bg-gradient-to-b opacity-70 transition-opacity group-hover:opacity-100',
+                    accent.ribbon
+                  )}
+                />
+                <div className="relative z-10 pl-1">
+                  <div className="flex items-start gap-3">
+                    <span
+                      className={cn(
+                        'grid h-10 w-10 shrink-0 place-items-center rounded-xl',
+                        accent.icon
+                      )}
+                    >
+                      <Icon className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h4 className="font-display text-sm font-bold text-foreground">
+                          {section.title}
+                        </h4>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          aria-label={`Edit ${section.title}`}
+                          className="shrink-0 rounded-xl border-emerald-200/80 bg-background/80 hover:border-emerald-300 hover:bg-emerald-50"
+                          onClick={() => onEditSection(section.section)}
+                        >
+                          Edit
+                        </Button>
+                      </div>
+                      <ul className="mt-3 grid gap-2 text-xs text-muted-foreground sm:grid-cols-2">
+                        {section.details.map((detail, detailIndex) => (
+                          <li
+                            key={`${section.title}-${detailIndex}`}
+                            className="min-w-0 break-words rounded-lg border border-border/60 bg-background/75 px-3 py-2.5 leading-relaxed shadow-sm"
+                          >
+                            {detail}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )
+          })}
+        </div>
       </div>
 
       {/* Candidate Declaration Consent */}

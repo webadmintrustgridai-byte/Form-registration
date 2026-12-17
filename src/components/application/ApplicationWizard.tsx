@@ -94,13 +94,23 @@ const DEFAULT_VALUES: ApplicationFormValues = {
   tenthBoard: '',
   tenthPassingYear: 2020,
   tenthPercentage: 0,
+  tenthMedium: '',
+  tenthMarksObtained: 0,
+  tenthTotalMarks: 0,
+  tenthMarksheetFile: null,
+  tenthTransferCertificateFile: null,
   tenthScoreType: 'Percentage',
   tenthScore: 0,
 
   twelfthInstitutionName: '',
   twelfthBoard: '',
+  twelfthStream: '',
   twelfthPassingYear: 2022,
   twelfthPercentage: 0,
+  twelfthMarksObtained: 0,
+  twelfthTotalMarks: 0,
+  twelfthMarksheetFile: null,
+  twelfthTransferCertificateFile: null,
   mpeCutOff: 0,
   twelfthScoreType: 'Percentage',
   twelfthScore: 0,
@@ -122,6 +132,35 @@ const DEFAULT_VALUES: ApplicationFormValues = {
   currentBacklogs: 0,
   historyOfBacklogs: 'No',
   academicGap: 'No',
+  semesterCgpas: Array(8).fill(''),
+  entranceExams: {
+    examTypes: [],
+    jeeMainYear: '',
+    jeeMainAttempt: '',
+    jeeMainPercentile: '',
+    jeeMainScore: '',
+    jeeMainRank: '',
+    jeeAdvancedYear: '',
+    jeeAdvancedScore: '',
+    jeeAdvancedRank: '',
+    bitsatYear: '',
+    bitsatScore: '',
+    otherExamName: '',
+    otherExamScore: '',
+    otherExamRank: '',
+  },
+  mpcMarks: {
+    mathematicsObtained: '',
+    mathematicsTotal: '',
+    physicsObtained: '',
+    physicsTotal: '',
+    chemistryObtained: '',
+    chemistryTotal: '',
+    englishObtained: '',
+    englishTotal: '',
+    computerScienceObtained: '',
+    computerScienceTotal: '',
+  },
   resumeFile: null,
 
   programmingLanguages: [],
@@ -155,6 +194,7 @@ const DEFAULT_VALUES: ApplicationFormValues = {
     patents: '',
     additionalActivities: '',
   },
+  extraCurricularFiles: [],
 
   projects: [
     {
@@ -201,11 +241,16 @@ const SECTION_FIELDS: (keyof ApplicationFormValues)[][] = [
   ],
   [
     'tenthSchoolName', 'tenthBoard', 'tenthPassingYear', 'tenthPercentage',
+    'tenthMedium', 'tenthMarksObtained', 'tenthTotalMarks',
+    'tenthMarksheetFile', 'tenthTransferCertificateFile',
     'twelfthInstitutionName', 'twelfthBoard', 'twelfthPassingYear',
-    'twelfthPercentage', 'mpeCutOff', 'ugCollegeName', 'ugUniversity',
+    'twelfthStream', 'twelfthPercentage', 'twelfthMarksObtained',
+    'twelfthTotalMarks', 'twelfthMarksheetFile', 'twelfthTransferCertificateFile',
+    'mpeCutOff', 'ugCollegeName', 'ugUniversity',
     'ugDegree', 'ugBranch', 'ugCgpa', 'ugPassingYear', 'pgCollegeName',
     'pgUniversity', 'pgDegree', 'pgBranch', 'pgCgpa', 'pgPassingYear',
-    'currentBacklogs', 'historyOfBacklogs', 'academicGap', 'resumeFile',
+    'currentBacklogs', 'historyOfBacklogs', 'academicGap', 'semesterCgpas',
+    'entranceExams', 'mpcMarks', 'resumeFile',
   ],
   [
     'programmingLanguages', 'frontendSkills', 'backendSkills', 'databaseSkills',
@@ -213,7 +258,7 @@ const SECTION_FIELDS: (keyof ApplicationFormValues)[][] = [
     'openSourceContributions', 'certifications', 'leetcodeUrl', 'hackerrankUrl',
     'codechefUrl', 'codeforcesUrl',
   ],
-  ['extraCurricular'],
+  ['extraCurricular', 'extraCurricularFiles'],
   ['projects'],
   ['internships', 'workExperiences'],
   ['problemSolvingRating', 'preferredDomain', 'preferredWorkMode', 'availableJoiningDate'],
@@ -241,10 +286,20 @@ const FIELD_LABELS: Record<string, string> = {
   tenthBoard: '10th Board',
   tenthPassingYear: '10th Passing Year',
   tenthPercentage: '10th Percentage',
+  tenthMedium: '10th Medium of Education',
+  tenthMarksObtained: '10th Marks Obtained',
+  tenthTotalMarks: '10th Total Marks',
+  tenthMarksheetFile: '10th Marksheet',
+  tenthTransferCertificateFile: '10th Transfer Certificate',
   twelfthInstitutionName: '12th / Diploma Institution',
   twelfthBoard: '12th / Diploma Board',
+  twelfthStream: '12th Stream',
   twelfthPassingYear: '12th / Diploma Passing Year',
   twelfthPercentage: '12th Percentage',
+  twelfthMarksObtained: '12th Marks Obtained',
+  twelfthTotalMarks: '12th Total Marks',
+  twelfthMarksheetFile: '12th Marksheet',
+  twelfthTransferCertificateFile: '12th Transfer Certificate',
   mpeCutOff: 'MPE Cut-Off',
   ugCollegeName: 'UG College Name',
   ugUniversity: 'UG University',
@@ -262,6 +317,10 @@ const FIELD_LABELS: Record<string, string> = {
   historyOfBacklogs: 'History of Backlogs',
   academicGap: 'Academic Gap',
   resumeFile: 'Resume',
+  semesterCgpas: 'Semester CGPA Details',
+  mpcMarks: 'MPC Subject-wise Marks',
+  entranceExams: 'Entrance Examination Details',
+  extraCurricularFiles: 'Activity Certificates',
   programmingLanguages: 'Programming Languages',
   frontendSkills: 'Frontend Skills',
   backendSkills: 'Backend Skills',
@@ -431,6 +490,11 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
             ...values,
             photoFile: null,
             resumeFile: null,
+            tenthMarksheetFile: null,
+            tenthTransferCertificateFile: null,
+            twelfthMarksheetFile: null,
+            twelfthTransferCertificateFile: null,
+            extraCurricularFiles: [],
           }
           localStorage.setItem(
             DRAFT_STORAGE_KEY,
@@ -671,7 +735,7 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
       {hasRestoredDraft && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-cyan-500/30 bg-cyan-500/10 px-4 py-3 text-xs sm:text-sm">
           <span>
-            Your saved application has been restored. Re-attach your photo or resume if needed.
+            Your saved application has been restored. Re-attach any photo, resume, marksheets, or certificates that were not saved locally.
           </span>
           <button
             type="button"
@@ -733,16 +797,24 @@ export function ApplicationWizard({ onDirtyChange }: ApplicationWizardProps) {
             setIsApplicationStarted(false)
             window.scrollTo({ top: 0, behavior: 'smooth' })
           }}
-          onAccept={() => {
+          onAccept={(emailSent, emailQueued, emailMessage) => {
             form.setValue('undertakingAccepted', true, { shouldDirty: true })
             form.setValue('declarationAccepted', true, { shouldDirty: true })
             setUndertakingAccepted(true)
             setCurrentStep(1)
             toast({
-              type: 'success',
-              title: 'Undertaking Email Requested',
-              description:
-                'The undertaking PDF email request was accepted. You may now complete your application.',
+              type: emailSent ? 'success' : 'info',
+              title: emailSent
+                ? 'Consent Recorded'
+                : emailQueued
+                  ? 'Consent Recorded; PDF Email Queued'
+                  : 'Consent Recorded; PDF Email Not Sent',
+              description: emailSent
+                ? 'A PDF copy was emailed. You may now complete your application.'
+                : emailMessage ||
+                  (emailQueued
+                    ? 'Your consent was recorded. The PDF email will be retried when quota is available.'
+                    : 'Your consent was recorded. The PDF email could not be sent, but you may continue your application.'),
             })
             window.scrollTo({ top: 0, behavior: 'smooth' })
           }}

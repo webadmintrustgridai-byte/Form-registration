@@ -44,6 +44,36 @@ export interface ExtraCurricularDetails {
   additionalActivities?: string
 }
 
+export interface EntranceExamDetails {
+  examTypes: string[]
+  jeeMainYear?: number | ''
+  jeeMainAttempt?: number | ''
+  jeeMainPercentile?: number | ''
+  jeeMainScore?: number | ''
+  jeeMainRank?: number | ''
+  jeeAdvancedYear?: number | ''
+  jeeAdvancedScore?: number | ''
+  jeeAdvancedRank?: number | ''
+  bitsatYear?: number | ''
+  bitsatScore?: number | ''
+  otherExamName?: string
+  otherExamScore?: number | ''
+  otherExamRank?: number | ''
+}
+
+export interface MpcSubjectMarks {
+  mathematicsObtained: number | ''
+  mathematicsTotal: number | ''
+  physicsObtained: number | ''
+  physicsTotal: number | ''
+  chemistryObtained: number | ''
+  chemistryTotal: number | ''
+  englishObtained: number | ''
+  englishTotal: number | ''
+  computerScienceObtained: number | ''
+  computerScienceTotal: number | ''
+}
+
 export interface ApplicationFormValues {
   // Honeypot anti-spam field (must remain empty)
   websiteTrap?: string
@@ -72,13 +102,23 @@ export interface ApplicationFormValues {
   tenthBoard: string
   tenthPassingYear: number
   tenthPercentage: number
+  tenthMedium: string
+  tenthMarksObtained: number
+  tenthTotalMarks: number
+  tenthMarksheetFile?: UploadedAsset | null
+  tenthTransferCertificateFile?: UploadedAsset | null
   tenthScoreType?: 'Percentage' | 'CGPA'
   tenthScore?: number
 
   twelfthInstitutionName: string
   twelfthBoard: string
+  twelfthStream: string
   twelfthPassingYear: number
   twelfthPercentage: number
+  twelfthMarksObtained: number
+  twelfthTotalMarks: number
+  twelfthMarksheetFile?: UploadedAsset | null
+  twelfthTransferCertificateFile?: UploadedAsset | null
   mpeCutOff: number
   twelfthScoreType?: 'Percentage' | 'CGPA'
   twelfthScore?: number
@@ -100,6 +140,9 @@ export interface ApplicationFormValues {
   currentBacklogs: number
   historyOfBacklogs: 'No' | 'Yes'
   academicGap: 'No' | 'Yes'
+  semesterCgpas: (number | '')[]
+  entranceExams: EntranceExamDetails
+  mpcMarks: MpcSubjectMarks
   resumeFile?: UploadedAsset | null
 
   // Step 3: Technical Skills
@@ -121,6 +164,7 @@ export interface ApplicationFormValues {
 
   // Step 4: Extra Curricular Activities
   extraCurricular: ExtraCurricularDetails
+  extraCurricularFiles: UploadedAsset[]
 
   // Step 5: Projects
   projects: ProjectEntry[]
@@ -161,11 +205,14 @@ export interface SubmissionResult {
   photoUrl: string
   resumeUrl: string
   generatedPdfUrl?: string
+  generatedPdfDownloadUrl?: string
   applicationSnapshot?: ApplicationFormValues
   mode: 'live' | 'demo'
   emailStatus?: {
-    candidate: { accepted: boolean; error?: string }
-    recruiters: { accepted: boolean; error?: string }
+    candidate: { accepted: boolean; queued?: boolean; error?: string }
+    recruiters: { accepted: boolean; queued?: boolean; error?: string }
+    recorded?: boolean
+    recordError?: string
   }
   message?: string
 }
@@ -183,7 +230,19 @@ export interface RecruiterCandidateRecord {
   linkedinUrl: string
   githubUrl: string
   tenthPercentage: number
+  tenthSchoolName: string
+  tenthBoard: string
+  tenthPassingYear: number
+  tenthMedium: string
+  tenthMarksObtained: number
+  tenthTotalMarks: number
   twelfthPercentage: number
+  twelfthInstitutionName: string
+  twelfthBoard: string
+  twelfthStream: string
+  twelfthPassingYear: number
+  twelfthMarksObtained: number
+  twelfthTotalMarks: number
   mpeCutOff: number
   collegeName: string
   degree: string
@@ -193,6 +252,12 @@ export interface RecruiterCandidateRecord {
   programmingLanguages: string[]
   allSkills: string[]
   extraCurricular: ExtraCurricularDetails
+  entranceExams: EntranceExamDetails
+  certifications: string
+  semesterCgpas: (number | '')[]
+  mpcMarks: MpcSubjectMarks
+  academicDocuments: Record<string, { previewUrl: string; downloadUrl: string }>
+  extraCurricularFiles: { fileName: string; previewUrl: string; downloadUrl: string }[]
   extraCurricularScore: number
   hasHackathon: boolean
   hasLeadership: boolean
@@ -208,5 +273,11 @@ export interface RecruiterCandidateRecord {
   photoUrl: string
   resumeUrl: string
   generatedPdfUrl?: string
+  generatedPdfDownloadUrl?: string
+  emailStatus?: {
+    candidate: { accepted: boolean; queued?: boolean; error?: string }
+    recruiters: { accepted: boolean; queued?: boolean; error?: string }
+    recorded?: boolean
+  }
   status: 'Submitted' | 'Shortlisted' | 'Technical Screen' | 'Interview' | 'Offered'
 }

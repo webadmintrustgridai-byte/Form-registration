@@ -1,0 +1,68 @@
+import { createCentralAuth } from './_central/core.js'
+
+/** Finds the candidate's central ID. The application is saved even if this fails. */
+const link = (helpers, details) =>
+  helpers.linkCandidate({ email: details?.email }).catch(() => null)
+
+/** A new applicant also gets the account that opens the other three portals. */
+const openAccount = async (helpers, details) => {
+  const { candidateId } = await helpers.openAccount({
+    email: details?.email,
+    fullName: details?.fullName,
+    mobileNumber: details?.mobileNumber,
+    dateOfBirth: details?.dateOfBirth,
+  })
+  return candidateId
+}
+
+const central = createCentralAuth({
+  applicationId: 'online_application',
+  cookiePrefix: 'tgform',
+  allowLargePayloads: true,
+  sessionCacheMs: 15_000,
+  actions: {
+    createApplicationDraft: {
+      access: 'public',
+      // The script assigns the application ID, so the form has to wait for its reply.
+      queued: false,
+      prepare: async (payload, { helpers }) => ({
+        candidateId: await link(helpers, payload.personalDetails),
+      }),
+    },
+    sendUndertakingEmail: {
+      access: 'public',
+      prepare: async (payload, { helpers }) => ({
+        candidateId: await link(helpers, payload.personalDetails),
+      }),
+      queued: () => ({
+        consentRecorded: true,
+        emailStatus: {
+          accepted: true,
+          sent: false,
+          queued: true,
+          message: 'Consent was recorded and the undertaking PDF is queued for delivery.',
+        },
+      }),
+    },
+    submitApplication: {
+      access: 'public',
+      prepare: async (payload, { helpers }) => ({
+        candidateId: payload.payload?.websiteTrap
+          ? null
+          : await openAccount(helpers, payload.payload?.personalDetails),
+      }),
+      queued: (payload) => ({
+        stored: true,
+        applicationId: payload.draftApplicationId,
+        timestamp: new Date().toISOString(),
+        message: 'Your application is saved. Your confirmation email will follow shortly.',
+      }),
+    },
+    listApplications: { access: 'admin', read: true },
+    deleteApplication: { access: 'admin', key: (payload) => payload.applicationId },
+    clearAllApplications: { access: 'admin' },
+  },
+})
+
+export const GET = central.handleRequest
+export const POST = central.handleRequest
