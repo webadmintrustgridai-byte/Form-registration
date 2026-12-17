@@ -19,7 +19,7 @@ const central = createCentralAuth({
   applicationId: 'online_application',
   cookiePrefix: 'tgform',
   allowLargePayloads: true,
-  allowSignUp: true,
+  allowSignUp: false,
   sessionCacheMs: 15_000,
   onCandidateSignIn: async (candidate, helpers) => {
     const nowIso = new Date().toISOString()
