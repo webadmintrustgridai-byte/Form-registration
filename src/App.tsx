@@ -4,6 +4,7 @@ import { ThemeProvider } from '@/components/common/ThemeProvider'
 import { ToastProvider } from '@/components/common/ToastProvider'
 import { BrandingProvider } from '@/lib/branding'
 import { ApplyPage } from '@/pages/ApplyPage'
+import { ForgotPasswordPage, LoginPage, ResetPasswordPage, SignupPage } from '@/pages/AuthPages'
 import { SuccessPage } from '@/pages/SuccessPage'
 import { RecruiterDashboardPage } from '@/pages/RecruiterDashboardPage'
 
@@ -17,6 +18,10 @@ export function App() {
               <Routes>
                 <Route path="/" element={<ApplyPage />} />
                 <Route path="/apply" element={<ApplyPage />} />
+                <Route path="/login" element={<LoginPage />} />
+                <Route path="/signup" element={<SignupPage />} />
+                <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                <Route path="/reset-password" element={<ResetPasswordPage />} />
                 <Route path="/success" element={<SuccessPage />} />
                 <Route path="/recruiter" element={<RecruiterDashboardPage />} />
                 <Route path="/admin" element={<RecruiterDashboardPage />} />

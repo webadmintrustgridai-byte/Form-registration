@@ -19,8 +19,39 @@ const central = createCentralAuth({
   applicationId: 'online_application',
   cookiePrefix: 'tgform',
   allowLargePayloads: true,
+  allowSignUp: true,
   sessionCacheMs: 15_000,
+  onCandidateSignIn: async (candidate, helpers) => {
+    const nowIso = new Date().toISOString()
+    await helpers
+      .syncRecord({
+        recordType: 'syncCandidate',
+        recordKey: candidate.candidateId,
+        candidateId: candidate.candidateId,
+        actorAuthUserId: candidate.authUserId,
+        payload: {
+          action: 'syncCandidate',
+          candidate: {
+            candidateId: candidate.candidateId,
+            fullName: candidate.fullName,
+            email: candidate.email,
+            mobileNumber: candidate.mobileNumber,
+            dateOfBirth: candidate.dateOfBirth || '',
+            registrationDate: nowIso,
+            accountStatus: 'active',
+            applicationStatus: candidate.appRecordId ? 'Submitted' : 'Registered',
+            lastUpdated: nowIso,
+          },
+        },
+      })
+      .catch(() => {})
+    return {}
+  },
   actions: {
+    syncCandidate: {
+      access: 'candidate',
+      key: (payload) => payload.candidate?.candidateId,
+    },
     createApplicationDraft: {
       access: 'public',
       // The script assigns the application ID, so the form has to wait for its reply.

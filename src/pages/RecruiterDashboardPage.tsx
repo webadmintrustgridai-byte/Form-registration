@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   Area,
   AreaChart,
@@ -1424,7 +1425,15 @@ export function RecruiterDashboardPage() {
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="admin-password">Password</Label>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="admin-password">Password</Label>
+                  <Link
+                    to="/forgot-password"
+                    className="text-xs font-semibold text-primary hover:underline"
+                  >
+                    Forgot Password?
+                  </Link>
+                </div>
                 <div className="relative">
                   <Input
                     id="admin-password"
@@ -1475,6 +1484,15 @@ export function RecruiterDashboardPage() {
                 Sign In to Admin Dashboard
               </Button>
             </form>
+
+            <div className="flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">
+              <Link to="/login" className="font-semibold text-primary hover:underline">
+                Candidate Login
+              </Link>
+              <Link to="/signup" className="font-semibold text-primary hover:underline">
+                Candidate Sign Up
+              </Link>
+            </div>
           </div>
         </main>
         <Footer />

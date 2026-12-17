@@ -9,6 +9,7 @@
 
 var CONFIG = {
   SPREADSHEET_ID: '1AguWswYGhJuXUwJgoXwJh6LKqstP_TlS8vaHCNf3ubw',
+  CANDIDATES_SHEET_NAME: 'Candidates',
   SHEET_NAME: 'Applications',
   DETAILED_SHEET_NAME: 'Detailed Responses',
   SUMMARY_SHEET_NAME: 'Summary & Analytics',
@@ -168,6 +169,17 @@ var HEADERS = [
 ];
 
 var REQUIRED_SHEETS = {
+  Candidates: [
+    'Candidate ID',
+    'Full Name',
+    'Email',
+    'Mobile Number',
+    'Date of Birth',
+    'Registration Date',
+    'Account Status',
+    'Application Status',
+    'Last Updated',
+  ],
   Projects: ['Application ID', 'Project Number', 'Title', 'Tech Stack', 'Duration', 'Role', 'GitHub URL', 'Live URL', 'Description'],
   Skills: ['Application ID', 'Programming Languages', 'Frontend Skills', 'Backend Skills', 'Database Skills', 'Cloud Skills', 'DevOps Skills', 'AI/ML Skills', 'Custom Skills', 'Frameworks Known', 'Open Source Contributions', 'Certifications', 'Coding Profiles'],
   Experience: ['Application ID', 'Experience Type', 'Company Name', 'Role / Designation', 'Duration'],
@@ -471,6 +483,28 @@ function appDoPost_(e) {
       });
     }
 
+    if (action === 'syncCandidate' || action === 'registerCandidate') {
+      if (!centralTrusted_) {
+        return jsonResponse({ success: false, status: 'error', error: 'UNAUTHORIZED', message: 'Unauthorized.' });
+      }
+      lock.waitLock(25000);
+      var syncedCandidate = upsertCandidateRegistryRow_(
+        body.candidate || body,
+        body.centralCandidateId || ''
+      );
+      if (!syncedCandidate.success) {
+        return jsonResponse(syncedCandidate);
+      }
+      return jsonResponse({
+        success: true,
+        status: 'success',
+        action: action,
+        candidateId: syncedCandidate.candidateId,
+        operation: syncedCandidate.operation,
+        message: 'Candidate registration synchronized.',
+      });
+    }
+
     if (isVideoPortalAction_(action)) {
       return handleVideoPortalPost_(action, body, lock);
     }
@@ -686,6 +720,20 @@ function appDoPost_(e) {
       photoUrl,
       resumeUrl,
       candidatePdf.previewUrl
+    );
+    upsertCandidateRegistryRow_(
+      {
+        candidateId: body.centralCandidateId || '',
+        fullName: payload.personalDetails.fullName,
+        email: email,
+        mobileNumber: phone,
+        dateOfBirth: payload.personalDetails.dateOfBirth || '',
+        registrationDate: timestamp,
+        accountStatus: 'active',
+        applicationStatus: 'Submitted',
+        lastUpdated: timestamp,
+      },
+      body.centralCandidateId || ''
     );
     logAuditEvent_('Application Submitted', applicationId, email, 'Application completed');
 
@@ -1593,6 +1641,7 @@ function initAllTabs() {
   getOrCreateFolder_(CONFIG.RESUME_FOLDER_NAME);
 
   return {
+    candidatesTab: CONFIG.CANDIDATES_SHEET_NAME,
     applicationsTab: appSheet.getName(),
     detailedTab: detailedSheet.getName(),
     summaryTab: summarySheet.getName(),
@@ -1602,6 +1651,71 @@ function initAllTabs() {
     auditLogsTab: 'Audit Logs',
     masterConfigTab: 'Master Config',
   };
+}
+
+function upsertCandidateRegistryRow_(candidateInput, fallbackCandidateId) {
+  var c = candidateInput || {};
+  var email = String(c.email || c.Email || '').trim().toLowerCase();
+  var fullName = String(c.fullName || c.full_name || c['Full Name'] || '').trim();
+  var mobile = normalizePhone_(c.mobileNumber || c.mobile_number || c['Mobile Number'] || '');
+  var dob = String(c.dateOfBirth || c.date_of_birth || c['Date of Birth'] || '').trim();
+  var candidateId = String(c.candidateId || c.candidate_id || c['Candidate ID'] || fallbackCandidateId || '').trim();
+  if (!/^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(email)) {
+    return { success: false, status: 'error', error: 'INVALID_EMAIL', message: 'Valid email is required.' };
+  }
+  if (!fullName) {
+    return { success: false, status: 'error', error: 'INVALID_NAME', message: 'Full name is required.' };
+  }
+
+  var ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+  var sheet = ss.getSheetByName(CONFIG.CANDIDATES_SHEET_NAME);
+  if (!sheet) {
+    ensureRequiredSheets_();
+    sheet = ss.getSheetByName(CONFIG.CANDIDATES_SHEET_NAME);
+  }
+  var headers = REQUIRED_SHEETS.Candidates;
+  var rows = sheet.getDataRange().getValues();
+  var nowIso = new Date().toISOString();
+  var targetRow = -1;
+
+  for (var i = 1; i < rows.length; i++) {
+    var rowId = String(rows[i][0] || '').trim();
+    var rowEmail = String(rows[i][2] || '').trim().toLowerCase();
+    if ((candidateId && rowId === candidateId) || (email && rowEmail === email)) {
+      targetRow = i + 1;
+      candidateId = candidateId || rowId;
+      break;
+    }
+  }
+
+  if (!candidateId) {
+    candidateId = 'CAN_' + Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase();
+  }
+
+  var existing = targetRow > 0 ? rows[targetRow - 1] : null;
+  var regDate = String(c.registrationDate || c.registration_date || (existing ? existing[5] : '') || nowIso);
+  var accountStatus = String(c.accountStatus || c.account_status || (existing ? existing[6] : '') || 'active');
+  var appStatus = String(c.applicationStatus || c.application_status || (existing ? existing[7] : '') || 'Registered');
+  var lastUpdated = String(c.lastUpdated || c.last_updated || nowIso);
+
+  var rowValues = [
+    safeCell_(candidateId),
+    safeCell_(fullName),
+    safeCell_(email),
+    safeCell_(mobile),
+    safeCell_(dob),
+    safeCell_(regDate),
+    safeCell_(accountStatus),
+    safeCell_(appStatus),
+    safeCell_(lastUpdated),
+  ];
+
+  if (targetRow > 0) {
+    sheet.getRange(targetRow, 1, 1, headers.length).setValues([rowValues]);
+    return { success: true, candidateId: candidateId, operation: 'UPDATED' };
+  }
+  sheet.appendRow(rowValues);
+  return { success: true, candidateId: candidateId, operation: 'CREATED' };
 }
 
 function ensureRequiredSheets_() {
@@ -4726,6 +4840,7 @@ function installDailyVideoReportTrigger() {
 var CENTRAL_CONFIG = {
   spreadsheet: function () { return SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID); },
   sheets: [
+    { name: CONFIG.CANDIDATES_SHEET_NAME, emailHeader: 'Email', minColumns: 9 },
     { name: CONFIG.SHEET_NAME, emailHeader: 'Personal Details', isJson: true, minColumns: HEADERS.length },
     { name: CONFIG.DETAILED_SHEET_NAME, emailHeader: 'Email Address', minColumns: DETAILED_HEADERS.length },
   ],
@@ -4740,7 +4855,7 @@ var CENTRAL_CONFIG = {
     }
   },
   emailOf: function (request) {
-    var details = request.personalDetails || (request.payload && request.payload.personalDetails) || {};
+    var details = request.personalDetails || (request.payload && request.payload.personalDetails) || request.candidate || {};
     return details.email;
   },
 };
@@ -4765,48 +4880,57 @@ function doPost(e) {
 }
 
 function centralHandle_(e, method) {
-  var request = centralReadRequest_(e, method);
-  var properties = PropertiesService.getScriptProperties();
-  var secret = properties.getProperty('CENTRAL_SYNC_SECRET') || '';
-  centralTrusted_ = secret !== '' && centralIsSigned_(secret, request);
-
-  if (secret && !centralTrusted_ && !CENTRAL_CONFIG.isOpen(request, method, properties, e)) {
-    return centralJson_({ success: false, status: 'error', error: 'UNAUTHORIZED', message: 'Unauthorized.' });
-  }
-  if (!centralTrusted_) return method === 'POST' ? appDoPost_(e) : appDoGet_(e);
-
-  if (request.action === 'mapCandidates') {
-    return centralJson_({ success: true, status: 'success', updated: centralMapCandidates_(request.candidates || {}) });
-  }
-  if (method === 'GET') return appDoGet_(e);
-
-  // A repeated request gets the first answer again instead of writing twice.
-  var cache = CacheService.getScriptCache();
-  var cacheKey = 'central_' + request.centralRequestId;
-  var previous = cache.get(cacheKey);
-  if (previous) return ContentService.createTextOutput(previous).setMimeType(ContentService.MimeType.JSON);
-
-  var output = appDoPost_(e);
-  var text = output.getContent();
-  var result = {};
   try {
-    result = JSON.parse(text);
-  } catch (ignore) {}
-  if (result.success === true || result.status === 'success') {
-    try {
-      if (text.length < 90000) cache.put(cacheKey, text, 21600);
-      var email = String(CENTRAL_CONFIG.emailOf(request) || '').trim().toLowerCase();
-      if (email && request.centralCandidateId) {
-        var ids = {};
-        ids[email] = request.centralCandidateId;
-        centralMapCandidates_(ids);
-      }
-    } catch (linkError) {
-      // The record itself is saved. The next mapCandidates run fills in a missing ID.
-      Logger.log('Central Candidate ID was not written: ' + linkError);
+    var request = centralReadRequest_(e, method);
+    var properties = PropertiesService.getScriptProperties();
+    var secret = properties.getProperty('CENTRAL_SYNC_SECRET') || '';
+    centralTrusted_ = secret !== '' && centralIsSigned_(secret, request);
+
+    if (secret && !centralTrusted_ && !CENTRAL_CONFIG.isOpen(request, method, properties, e)) {
+      return centralJson_({ success: false, status: 'error', error: 'UNAUTHORIZED', message: 'Unauthorized.' });
     }
+    if (!centralTrusted_) return method === 'POST' ? appDoPost_(e) : appDoGet_(e);
+
+    if (request.action === 'mapCandidates') {
+      return centralJson_({ success: true, status: 'success', updated: centralMapCandidates_(request.candidates || {}) });
+    }
+    if (method === 'GET') return appDoGet_(e);
+
+    // A repeated request gets the first answer again instead of writing twice.
+    var cache = CacheService.getScriptCache();
+    var cacheKey = 'central_' + request.centralRequestId;
+    var previous = cache.get(cacheKey);
+    if (previous) return ContentService.createTextOutput(previous).setMimeType(ContentService.MimeType.JSON);
+
+    var output = appDoPost_(e);
+    var text = output.getContent();
+    var result = {};
+    try {
+      result = JSON.parse(text);
+    } catch (ignore) {}
+    if (result.success === true || result.status === 'success') {
+      try {
+        if (text.length < 90000) cache.put(cacheKey, text, 21600);
+        var email = String(CENTRAL_CONFIG.emailOf(request) || '').trim().toLowerCase();
+        if (email && request.centralCandidateId) {
+          var ids = {};
+          ids[email] = request.centralCandidateId;
+          centralMapCandidates_(ids);
+        }
+      } catch (linkError) {
+        // The record itself is saved. The next mapCandidates run fills in a missing ID.
+        Logger.log('Central Candidate ID was not written: ' + linkError);
+      }
+    }
+    return output;
+  } catch (err) {
+    return centralJson_({
+      success: false,
+      status: 'error',
+      error: 'INTERNAL_ERROR',
+      message: err && err.message ? String(err.message) : 'Unexpected server error.'
+    });
   }
-  return output;
 }
 
 function centralReadRequest_(e, method) {
