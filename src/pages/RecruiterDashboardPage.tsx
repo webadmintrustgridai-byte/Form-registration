@@ -1485,9 +1485,12 @@ export function RecruiterDashboardPage() {
               </Button>
             </form>
 
-            <div className="flex items-center justify-center border-t border-border pt-4 text-xs text-muted-foreground">
+            <div className="flex items-center justify-between border-t border-border pt-4 text-xs text-muted-foreground">
               <Link to="/login" className="font-semibold text-primary hover:underline">
                 Candidate Login
+              </Link>
+              <Link to="/signup" className="font-semibold text-primary hover:underline">
+                Candidate Sign Up
               </Link>
             </div>
           </div>

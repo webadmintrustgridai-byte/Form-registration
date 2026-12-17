@@ -1,14 +1,20 @@
 import React, { useEffect, useState } from 'react'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  CalendarDays,
+  Check,
+  CheckCircle2,
+  Copy,
   Eye,
   EyeOff,
   Loader2,
   Lock,
   Mail,
+  Phone,
+  User,
 } from 'lucide-react'
 import { Navbar } from '@/components/common/Navbar'
 import { Footer } from '@/components/common/Footer'
@@ -195,6 +201,13 @@ export function LoginPage() {
               Login
             </Button>
           </form>
+
+          <p className="text-center text-xs text-muted-foreground border-t border-border pt-4">
+            Don&apos;t have an account?{' '}
+            <Link to="/signup" className="font-semibold text-primary hover:underline">
+              Sign up
+            </Link>
+          </p>
         </div>
       </main>
       <Footer />
@@ -203,7 +216,363 @@ export function LoginPage() {
 }
 
 export function SignupPage() {
-  return <Navigate to="/login" replace />
+  const navigate = useNavigate()
+
+  const [fullName, setFullName] = useState('')
+  const [email, setEmail] = useState('')
+  const [mobileNumber, setMobileNumber] = useState('')
+  const [dateOfBirth, setDateOfBirth] = useState('')
+  const [step, setStep] = useState<'form' | 'verify' | 'credentials'>('form')
+  const [verifyEmail, setVerifyEmail] = useState('')
+  const [code, setCode] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [info, setInfo] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+
+  const [createdCredentials, setCreatedCredentials] = useState<{
+    email: string
+    password: string
+    message: string
+  } | null>(null)
+  const [showGeneratedPassword, setShowGeneratedPassword] = useState(false)
+  const [copiedPassword, setCopiedPassword] = useState(false)
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (submitting) return
+    setError(null)
+    setInfo(null)
+
+    if (!fullName.trim() || !email.trim() || !mobileNumber.trim() || !dateOfBirth) {
+      setError('Please fill out all required fields.')
+      return
+    }
+
+    setSubmitting(true)
+    const res = await centralAuth.register({
+      fullName: fullName.trim(),
+      email: email.trim(),
+      mobileNumber: mobileNumber.trim(),
+      dateOfBirth,
+    })
+    setSubmitting(false)
+
+    if (!res.success) {
+      setError(res.message || 'Registration failed.')
+      return
+    }
+
+    setVerifyEmail(res.email || email.trim().toLowerCase())
+    setCode('')
+    setInfo(res.message || 'Enter the verification code sent to your registered email address.')
+    setStep('verify')
+  }
+
+  const handleVerify = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (submitting) return
+    setError(null)
+    setInfo(null)
+
+    if (!/^\d{6,10}$/.test(code.trim())) {
+      setError('Enter the verification code using digits only.')
+      return
+    }
+
+    setSubmitting(true)
+    const res = await centralAuth.verify('signup_email_code', code.trim())
+    setSubmitting(false)
+
+    if (!res.success || !res.generatedPassword || !res.email) {
+      if (res.restart) setStep('form')
+      setError(res.message || 'Verification failed.')
+      return
+    }
+
+    setCreatedCredentials({
+      email: res.email,
+      password: res.generatedPassword,
+      message: res.message || 'Use these credentials to log in to all four applications.',
+    })
+    setShowGeneratedPassword(false)
+    setCopiedPassword(false)
+    setCode('')
+    setStep('credentials')
+  }
+
+  const handleResend = async () => {
+    if (submitting) return
+    setError(null)
+    setInfo(null)
+    setSubmitting(true)
+    const res = await centralAuth.resendSignupCode()
+    setSubmitting(false)
+    if (!res.success) {
+      if (res.restart) setStep('form')
+      setError(res.message || 'Could not resend verification code.')
+      return
+    }
+    setInfo(res.message || 'A new verification code was sent to your registered email address.')
+  }
+
+  const handleCopyPassword = async () => {
+    if (!createdCredentials?.password) return
+    try {
+      await navigator.clipboard.writeText(createdCredentials.password)
+      setCopiedPassword(true)
+      window.setTimeout(() => setCopiedPassword(false), 2000)
+    } catch {
+      setError('Could not copy password automatically. Please copy it manually.')
+    }
+  }
+
+  const handleGoToLogin = () => {
+    setCreatedCredentials(null)
+    setShowGeneratedPassword(false)
+    setCopiedPassword(false)
+    setStep('form')
+    navigate('/login')
+  }
+
+  return (
+    <div className="min-h-screen flex flex-col bg-slate-50/50 dark:bg-background">
+      <Navbar />
+      <main className="flex-1 flex items-center justify-center p-6">
+        <div className="glass-card w-full max-w-md rounded-3xl p-8 space-y-6">
+          <div className="flex flex-col items-center text-center space-y-2">
+            <BrandLogo size="lg" showWordmark={false} />
+            <h1 className="font-display text-2xl font-extrabold text-foreground">
+              {step === 'verify'
+                ? 'Verify Email Ownership'
+                : step === 'credentials'
+                  ? 'Account Created'
+                  : 'Create Candidate Account'}
+            </h1>
+            <p className="text-xs sm:text-sm text-muted-foreground">
+              {step === 'verify'
+                ? `Enter the verification code sent to ${verifyEmail}.`
+                : step === 'credentials'
+                  ? 'Email verified. Save your common TRUSTGRID.AI credentials below.'
+                  : 'Create one account to access all four TRUSTGRID.AI applications.'}
+            </p>
+          </div>
+
+          {error && (
+            <div className="flex items-center gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs font-medium text-destructive">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {info && !error && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-900">
+              {info}
+            </div>
+          )}
+
+          {step === 'credentials' && createdCredentials ? (
+            <div className="space-y-4">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-950">
+                <div className="flex items-center gap-2 font-bold">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-700 shrink-0" />
+                  <span>{createdCredentials.message}</span>
+                </div>
+              </div>
+
+              <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                <div>
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    Registered Email Address
+                  </p>
+                  <p className="mt-1 break-all font-mono text-sm font-bold text-foreground">
+                    {createdCredentials.email}
+                  </p>
+                </div>
+
+                <div>
+                  <p className="text-xs font-semibold text-muted-foreground">Generated Password</p>
+                  <div className="mt-1 flex items-center justify-between gap-2 rounded-xl border border-input bg-background px-3 py-2">
+                    <span className="font-mono text-sm font-bold tracking-wider text-foreground">
+                      {showGeneratedPassword
+                        ? createdCredentials.password
+                        : '•'.repeat(createdCredentials.password.length)}
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setShowGeneratedPassword((prev) => !prev)}
+                        aria-label={showGeneratedPassword ? 'Hide password' : 'Show password'}
+                        aria-pressed={showGeneratedPassword}
+                        className="p-1.5 text-muted-foreground hover:text-foreground"
+                      >
+                        {showGeneratedPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyPassword()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-input px-2.5 py-1 text-xs font-semibold hover:bg-muted"
+                      >
+                        {copiedPassword ? (
+                          <>
+                            <Check className="h-3.5 w-3.5 text-emerald-600" />
+                            Copied
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3.5 w-3.5" />
+                            Copy password
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                  <p className="mt-1.5 text-[11px] text-muted-foreground">
+                    Displayed only once during account creation.
+                  </p>
+                </div>
+              </div>
+
+              <Button type="button" size="lg" className="w-full gap-2" onClick={handleGoToLogin}>
+                Login
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </div>
+          ) : step === 'verify' ? (
+            <form onSubmit={handleVerify} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="signup-code">Verification Code</Label>
+                <Input
+                  id="signup-code"
+                  inputMode="numeric"
+                  required
+                  autoFocus
+                  autoComplete="one-time-code"
+                  maxLength={10}
+                  placeholder="Enter 6-digit code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                />
+              </div>
+
+              <Button type="submit" size="lg" className="w-full gap-2" disabled={submitting}>
+                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                Verify Email &amp; Continue
+              </Button>
+
+              <div className="flex items-center justify-between text-xs">
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => void handleResend()}
+                  className="font-semibold text-primary hover:underline disabled:opacity-50"
+                >
+                  Resend code
+                </button>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => {
+                    setStep('form')
+                    setError(null)
+                    setInfo(null)
+                  }}
+                  className="text-muted-foreground hover:underline"
+                >
+                  Back to signup
+                </button>
+              </div>
+            </form>
+          ) : (
+            <form onSubmit={handleRegister} className="space-y-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="signup-name">Full Name</Label>
+                <div className="relative">
+                  <User className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    id="signup-name"
+                    required
+                    maxLength={100}
+                    autoComplete="name"
+                    placeholder="Enter your full name"
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    className="pl-9"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="signup-email">Email Address</Label>
+                <div className="relative">
+                  <Mail className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    id="signup-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    placeholder="Enter your email address"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="pl-9"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="signup-mobile">Mobile Number</Label>
+                <div className="relative">
+                  <Phone className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    id="signup-mobile"
+                    type="tel"
+                    required
+                    autoComplete="tel"
+                    placeholder="+91 98765 43210"
+                    value={mobileNumber}
+                    onChange={(e) => setMobileNumber(e.target.value)}
+                    className="pl-9"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="signup-dob">Date of Birth</Label>
+                <div className="relative">
+                  <CalendarDays className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <Input
+                    id="signup-dob"
+                    type="date"
+                    required
+                    autoComplete="bday"
+                    value={dateOfBirth}
+                    onChange={(e) => setDateOfBirth(e.target.value)}
+                    className="pl-9"
+                  />
+                </div>
+              </div>
+
+              <Button type="submit" size="lg" className="w-full gap-2" disabled={submitting}>
+                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                Create Account
+              </Button>
+            </form>
+          )}
+
+          <p className="text-center text-xs text-muted-foreground border-t border-border pt-4">
+            Already have an account?{' '}
+            <Link to="/login" className="font-semibold text-primary hover:underline">
+              Login
+            </Link>
+          </p>
+        </div>
+      </main>
+      <Footer />
+    </div>
+  )
 }
 
 export function ForgotPasswordPage() {
