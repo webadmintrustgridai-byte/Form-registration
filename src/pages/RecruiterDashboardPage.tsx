@@ -56,7 +56,7 @@ import { formatDateReadable } from '@/lib/utils'
 import {
   fetchRecruiterCandidates,
 } from '@/services/api'
-import { centralAuth } from '@/services/central-client'
+import { centralAuth, type AuthenticatorSetup } from '@/services/central-client'
 import {
   CANDIDATE_SCORE_WEIGHTS,
   meetsShortlistCriteria,
@@ -199,6 +199,7 @@ export function RecruiterDashboardPage() {
   })
   const [loginEmail, setLoginEmail] = useState('')
   const [codeRequested, setCodeRequested] = useState(false)
+  const [setup, setSetup] = useState<AuthenticatorSetup | null>(null)
   const [loginCode, setLoginCode] = useState('')
   const [isSigningIn, setIsSigningIn] = useState(false)
   const [loginPassword, setLoginPassword] = useState('')
@@ -408,6 +409,7 @@ export function RecruiterDashboardPage() {
     if (result.step) {
       setLoginCode('')
       setCodeRequested(true)
+      setSetup(result.setup ?? null)
       return
     }
     if (result.success && result.user) {
@@ -418,6 +420,7 @@ export function RecruiterDashboardPage() {
       }
       setIsAuthenticated(true)
       setCodeRequested(false)
+      setSetup(null)
       setLoginPassword('')
       toast({
         type: 'success',
@@ -425,7 +428,10 @@ export function RecruiterDashboardPage() {
         description: `Signed in as ${result.user.email}`,
       })
     } else {
-      if (result.restart) setCodeRequested(false)
+      if (result.restart) {
+        setCodeRequested(false)
+        setSetup(null)
+      }
       setLoginError(result.message || 'Invalid admin email or password. Access denied.')
       toast({
         type: 'error',
@@ -1454,6 +1460,26 @@ export function RecruiterDashboardPage() {
                   </button>
                 </div>
               </div>
+
+              {setup && (
+                <div className="space-y-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-3 text-xs text-blue-900">
+                  <p className="font-semibold">Set up your authenticator (first sign-in only)</p>
+                  <p>
+                    Open Google Authenticator or a similar app on your phone, add an account, and scan this QR
+                    code. Then enter the 6-digit code it shows.
+                  </p>
+                  <img
+                    src={setup.qrCode}
+                    alt="QR code to scan with your authenticator app"
+                    className="mx-auto h-48 w-48 rounded-lg bg-white p-2"
+                  />
+                  {setup.secret && (
+                    <p className="break-all">
+                      Cannot scan it? Type this key into the app: <strong>{setup.secret}</strong>
+                    </p>
+                  )}
+                </div>
+              )}
 
               {codeRequested && (
                 <div className="space-y-1.5">

@@ -23,7 +23,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useToast } from '@/components/common/ToastProvider'
-import { centralAuth, type CentralStepName } from '@/services/central-client'
+import { centralAuth, type AuthenticatorSetup, type CentralStepName } from '@/services/central-client'
 
 const ADMIN_AUTH_SESSION_KEY = 'trustgrid_admin_authenticated_v1'
 
@@ -35,6 +35,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
   const [codeStep, setCodeStep] = useState<CentralStepName | null>(null)
+  const [setup, setSetup] = useState<AuthenticatorSetup | null>(null)
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [info, setInfo] = useState<string | null>(null)
@@ -60,12 +61,16 @@ export function LoginPage() {
     if (result.step) {
       setCode('')
       setCodeStep(result.step)
+      setSetup(result.setup ?? null)
       setInfo(result.message || 'Enter the verification code to continue.')
       return
     }
 
     if (!result.success || !result.user) {
-      if (result.restart) setCodeStep(null)
+      if (result.restart) {
+        setCodeStep(null)
+        setSetup(null)
+      }
       setError(result.message || 'The email address or password is not correct.')
       return
     }
@@ -78,7 +83,7 @@ export function LoginPage() {
       }
       toast({
         type: 'success',
-        title: 'Signed in as Super Admin',
+        title: 'Signed in as administrator',
         description: `Signed in as ${result.user.email}`,
       })
       navigate('/recruiter', { replace: true })
@@ -172,6 +177,26 @@ export function LoginPage() {
                 </button>
               </div>
             </div>
+
+            {setup && (
+              <div className="space-y-2 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-3 text-xs text-blue-900">
+                <p className="font-semibold">Set up your authenticator (first sign-in only)</p>
+                <p>
+                  Open Google Authenticator or a similar app on your phone, add an account, and scan this QR
+                  code. Then enter the 6-digit code it shows.
+                </p>
+                <img
+                  src={setup.qrCode}
+                  alt="QR code to scan with your authenticator app"
+                  className="mx-auto h-48 w-48 rounded-lg bg-white p-2"
+                />
+                {setup.secret && (
+                  <p className="break-all">
+                    Cannot scan it? Type this key into the app: <strong>{setup.secret}</strong>
+                  </p>
+                )}
+              </div>
+            )}
 
             {codeStep && (
               <div className="space-y-1.5">

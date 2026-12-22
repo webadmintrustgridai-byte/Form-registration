@@ -18,6 +18,8 @@ const openAccount = async (helpers, details) => {
 const central = createCentralAuth({
   applicationId: 'online_application',
   cookiePrefix: 'tgform',
+  // The administrator signs in with the email and password alone, by the owner's decision.
+  requireAdminMfa: false,
   allowLargePayloads: true,
   allowSignUp: true,
   sessionCacheMs: 15_000,
