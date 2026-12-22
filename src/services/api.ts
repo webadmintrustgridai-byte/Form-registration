@@ -9,6 +9,7 @@ import {
   ApplicationFormValues,
   ExtraCurricularDetails,
   RecruiterCandidateRecord,
+  RegisteredUser,
   SubmissionResult,
 } from '@/types/application'
 
@@ -434,6 +435,18 @@ export async function fetchRecruiterCandidates(): Promise<{
     throw new Error(data.message || 'Google Sheets returned an invalid applicant list.')
   }
   return { candidates: data.applications, source: 'live' }
+}
+
+/** Everyone who registered, whether or not they finished the application. */
+export async function fetchRegisteredUsers(): Promise<{
+  users: RegisteredUser[]
+  warnings: string[]
+}> {
+  const data = await centralAuth.sheet({ action: 'listRegisteredUsers' })
+  if (!data.success || !Array.isArray(data.users)) {
+    throw new Error(data.message || 'Registered users could not be loaded.')
+  }
+  return { users: data.users, warnings: data.warnings ?? [] }
 }
 
 export async function deleteRecruiterCandidate(applicationId: string): Promise<void> {

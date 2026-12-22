@@ -1,4 +1,5 @@
 import { createCentralAuth } from './_central/core.js'
+import { listRegisteredUsers } from './_registered-users.js'
 
 /** Finds the candidate's central ID. The application is saved even if this fails. */
 const link = (helpers, details) =>
@@ -39,9 +40,8 @@ const central = createCentralAuth({
             email: candidate.email,
             mobileNumber: candidate.mobileNumber,
             dateOfBirth: candidate.dateOfBirth || '',
-            registrationDate: nowIso,
+            // No registration date or application status: a sign-in must not overwrite them.
             accountStatus: 'active',
-            applicationStatus: candidate.appRecordId ? 'Submitted' : 'Registered',
             lastUpdated: nowIso,
           },
         },
@@ -92,6 +92,11 @@ const central = createCentralAuth({
       }),
     },
     listApplications: { access: 'admin', read: true },
+    listRegisteredUsers: {
+      access: 'admin',
+      read: true,
+      answer: (_payload, { helpers }) => listRegisteredUsers(helpers),
+    },
     deleteApplication: { access: 'admin', key: (payload) => payload.applicationId },
     clearAllApplications: { access: 'admin' },
   },

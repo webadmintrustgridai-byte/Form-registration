@@ -217,6 +217,18 @@ export interface SubmissionResult {
   message?: string
 }
 
+export interface RegisteredUser {
+  candidateId: string
+  fullName: string
+  email: string
+  mobileNumber: string
+  dateOfBirth: string
+  registeredAt: string
+  accountStatus: string
+  applicationStatus: string
+  applicationId: string
+}
+
 export interface RecruiterCandidateRecord {
   applicationId: string
   timestamp: string

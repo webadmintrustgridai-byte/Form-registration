@@ -214,6 +214,13 @@ function appDoGet_(e) {
       return jsonResponse({ success: true, applications: list });
     }
 
+    if (action === 'listRegisteredUsers') {
+      if (!centralTrusted_) {
+        return jsonResponse({ success: false, message: 'Unauthorized recruiter key.' });
+      }
+      return jsonResponse({ success: true, users: getRegisteredUsers_() });
+    }
+
     return jsonResponse({
       success: true,
       service: 'TRUSTGRID.AI GET-G3 Recruitment API',
@@ -729,7 +736,6 @@ function appDoPost_(e) {
         mobileNumber: phone,
         dateOfBirth: payload.personalDetails.dateOfBirth || '',
         registrationDate: timestamp,
-        accountStatus: 'active',
         applicationStatus: 'Submitted',
         lastUpdated: timestamp,
       },
@@ -1692,10 +1698,19 @@ function upsertCandidateRegistryRow_(candidateInput, fallbackCandidateId) {
     candidateId = 'CAN_' + Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase();
   }
 
+  // An update never loses what is already recorded: blanks keep the saved value, the earliest
+  // registration date wins, and a sign-in does not turn "Submitted" back into "Registered".
   var existing = targetRow > 0 ? rows[targetRow - 1] : null;
-  var regDate = String(c.registrationDate || c.registration_date || (existing ? existing[5] : '') || nowIso);
+  var savedStatus = existing ? String(existing[7] || '').trim() : '';
+  mobile = mobile || (existing ? normalizePhone_(existing[3]) : '');
+  dob = dob || (existing ? cellDateText_(existing[4], true) : '');
+  var regDate = earliestDate_(
+    existing ? cellDateText_(existing[5], false) : '',
+    String(c.registrationDate || c.registration_date || '')
+  ) || nowIso;
   var accountStatus = String(c.accountStatus || c.account_status || (existing ? existing[6] : '') || 'active');
-  var appStatus = String(c.applicationStatus || c.application_status || (existing ? existing[7] : '') || 'Registered');
+  var appStatus = String(c.applicationStatus || c.application_status || savedStatus || 'Registered');
+  if (savedStatus && /^registered$/i.test(appStatus)) appStatus = savedStatus;
   var lastUpdated = String(c.lastUpdated || c.last_updated || nowIso);
 
   var rowValues = [
@@ -1716,6 +1731,97 @@ function upsertCandidateRegistryRow_(candidateInput, fallbackCandidateId) {
   }
   sheet.appendRow(rowValues);
   return { success: true, candidateId: candidateId, operation: 'CREATED' };
+}
+
+/** Google Sheets may turn a date text into a Date, so both are read back as the same text. */
+function cellDateText_(value, dateOnly) {
+  if (Object.prototype.toString.call(value) !== '[object Date]') {
+    return String(value || '').replace(/^'/, '').trim();
+  }
+  if (isNaN(value.getTime())) return '';
+  if (!dateOnly) return value.toISOString();
+  var timeZone = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID).getSpreadsheetTimeZone();
+  return Utilities.formatDate(value, timeZone, 'yyyy-MM-dd');
+}
+
+function earliestDate_(a, b) {
+  if (!a || !b) return a || b;
+  var timeA = new Date(a).getTime();
+  var timeB = new Date(b).getTime();
+  if (isNaN(timeA)) return b;
+  if (isNaN(timeB)) return a;
+  return timeA <= timeB ? a : b;
+}
+
+/**
+ * Everyone who registered: the Candidates tab, plus applicants (drafts included) from before that
+ * tab existed. One entry per email address. Reads only.
+ */
+function getRegisteredUsers_() {
+  var users = [];
+  var byEmail = {};
+  var ss = SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID);
+
+  var candidateSheet = ss.getSheetByName(CONFIG.CANDIDATES_SHEET_NAME);
+  var candidateRows = candidateSheet ? candidateSheet.getDataRange().getValues() : [];
+  for (var i = 1; i < candidateRows.length; i++) {
+    var c = candidateRows[i];
+    var candidateEmail = String(c[2] || '').trim().toLowerCase();
+    if (!candidateEmail || byEmail[candidateEmail]) continue;
+    byEmail[candidateEmail] = {
+      candidateId: String(c[0] || ''),
+      fullName: String(c[1] || ''),
+      email: candidateEmail,
+      mobileNumber: normalizePhone_(c[3]),
+      dateOfBirth: cellDateText_(c[4], true),
+      registeredAt: cellDateText_(c[5], false),
+      accountStatus: String(c[6] || ''),
+      applicationStatus: String(c[7] || '') || 'Registered',
+      applicationId: '',
+    };
+    users.push(byEmail[candidateEmail]);
+  }
+
+  var applicationSheet = ss.getSheetByName(CONFIG.SHEET_NAME);
+  var applicationRows = applicationSheet ? applicationSheet.getDataRange().getValues() : [];
+  for (var j = 1; j < applicationRows.length; j++) {
+    var row = applicationRows[j];
+    var personal;
+    try {
+      personal = JSON.parse(String(row[2] || '{}').replace(/^'/, '')) || {};
+    } catch (parseError) {
+      Logger.log('Applications row ' + (j + 1) + ' has unreadable personal details: ' + parseError);
+      continue;
+    }
+    var email = String(personal.email || '').trim().toLowerCase();
+    if (!email) continue;
+    var user = byEmail[email];
+    if (!user) {
+      user = byEmail[email] = {
+        candidateId: '',
+        fullName: '',
+        email: email,
+        mobileNumber: '',
+        dateOfBirth: '',
+        registeredAt: '',
+        accountStatus: '',
+        applicationStatus: '',
+        applicationId: '',
+      };
+      users.push(user);
+    }
+    user.fullName = user.fullName || String(personal.fullName || '');
+    user.mobileNumber = user.mobileNumber || normalizePhone_(personal.mobileNumber);
+    user.dateOfBirth = user.dateOfBirth || String(personal.dateOfBirth || '');
+    user.registeredAt = earliestDate_(user.registeredAt, cellDateText_(row[1], false));
+    var isDraft = String(row[10] || '') === 'Draft';
+    // A submitted application counts over a draft of the same person.
+    if (!isDraft || !user.applicationId) {
+      user.applicationId = String(row[0] || '');
+      user.applicationStatus = String(row[10] || '') || 'Submitted';
+    }
+  }
+  return users;
 }
 
 function ensureRequiredSheets_() {
@@ -2157,6 +2263,18 @@ function academicDocumentUrl_(payload, documentKey) {
   return urls ? String(urls.downloadUrl || urls.previewUrl || '') : '';
 }
 
+/** One blank or damaged cell must not hide a whole applicant, unless the caller needs every cell. */
+function readJsonCell_(value, fallback, strictRead) {
+  var text = String(value || '').replace(/^'/, '').trim();
+  if (!text) return fallback;
+  try {
+    return JSON.parse(text) || fallback;
+  } catch (parseError) {
+    if (strictRead) throw parseError;
+    return fallback;
+  }
+}
+
 function getAllApplicationsForDashboard_(strictRead) {
   var sheet = getOrInitSheet_();
   var rows = sheet.getDataRange().getValues();
@@ -2165,13 +2283,14 @@ function getAllApplicationsForDashboard_(strictRead) {
   for (var i = rows.length - 1; i >= 1; i--) {
     var r = rows[i];
     if (String(r[10] || '') === 'Draft') continue;
+    if (!String(r[0] || '').trim()) continue;
     try {
-      var personal = JSON.parse(String(r[2]).replace(/^'/, ''));
-      var academic = JSON.parse(String(r[3]).replace(/^'/, ''));
-      var skills = JSON.parse(String(r[4]).replace(/^'/, ''));
-      var projects = JSON.parse(String(r[5]).replace(/^'/, ''));
-      var exp = JSON.parse(String(r[6]).replace(/^'/, ''));
-      var meta = r[9] ? JSON.parse(String(r[9]).replace(/^'/, '')) : {};
+      var personal = readJsonCell_(r[2], {}, strictRead);
+      var academic = readJsonCell_(r[3], {}, strictRead);
+      var skills = readJsonCell_(r[4], {}, strictRead);
+      var projects = readJsonCell_(r[5], [], strictRead);
+      var exp = readJsonCell_(r[6], {}, strictRead);
+      var meta = readJsonCell_(r[9], {}, strictRead);
       var assessment = meta.assessment || {};
       var extraCurricular = meta.extraCurricular || {};
       var academicDocuments = meta.academicDocuments || {};
@@ -2264,6 +2383,7 @@ function getAllApplicationsForDashboard_(strictRead) {
             ' in the report.'
         );
       }
+      Logger.log('Applications row ' + (i + 1) + ' could not be listed: ' + readError);
     }
   }
 

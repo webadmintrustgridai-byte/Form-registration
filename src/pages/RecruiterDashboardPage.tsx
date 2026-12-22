@@ -62,6 +62,7 @@ import {
   meetsShortlistCriteria,
   scoreCandidate,
 } from '@/lib/recruiterAnalytics'
+import { RegisteredUsersPanel } from '@/components/admin/RegisteredUsersPanel'
 import { Navbar } from '@/components/common/Navbar'
 import { Footer } from '@/components/common/Footer'
 import { Button } from '@/components/ui/button'
@@ -211,7 +212,7 @@ export function RecruiterDashboardPage() {
   const [loadError, setLoadError] = useState<string | null>(null)
   const [candidates, setCandidates] = useState<RecruiterCandidateRecord[]>([])
   const [activeView, setActiveView] = useState<
-    'overview' | 'candidates' | 'analytics' | 'actions'
+    'overview' | 'users' | 'candidates' | 'analytics' | 'actions'
   >('overview')
 
   const [searchQuery, setSearchQuery] = useState('')
@@ -1575,6 +1576,7 @@ export function RecruiterDashboardPage() {
           >
             {([
               ['overview', 'Executive Overview'],
+              ['users', 'Registered Users'],
               ['candidates', 'Candidate Intelligence'],
               ['analytics', 'Analytics Center'],
               ['actions', 'Action Center'],
@@ -2126,6 +2128,8 @@ export function RecruiterDashboardPage() {
               </div>
             </section>
           )}
+
+          {activeView === 'users' && <RegisteredUsersPanel />}
 
           {/* Candidate Search & Filters */}
           {activeView === 'candidates' && (
