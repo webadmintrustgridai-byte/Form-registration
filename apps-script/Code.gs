@@ -4957,6 +4957,32 @@ function installDailyVideoReportTrigger() {
   return 'Daily video report trigger installed for 9:00 AM.';
 }
 
+/** Sheet menu for the central key. Google locks the Script Properties page above 50 properties. */
+function onOpen() {
+  SpreadsheetApp.getUi()
+    .createMenu('TRUSTGRID')
+    .addItem('Set central sync key', 'setCentralSyncSecret')
+    .addToUi();
+}
+
+/** Saves CENTRAL_SYNC_SECRET: the same value as APPS_SCRIPT_SYNC_SECRET in Vercel. */
+function setCentralSyncSecret() {
+  var ui = SpreadsheetApp.getUi();
+  var answer = ui.prompt(
+    'Set central sync key',
+    'Paste the value of APPS_SCRIPT_SYNC_SECRET:',
+    ui.ButtonSet.OK_CANCEL
+  );
+  if (answer.getSelectedButton() !== ui.Button.OK) return;
+  var secret = String(answer.getResponseText() || '').trim();
+  if (secret.length < 32 || /\s/.test(secret)) {
+    ui.alert('Not saved. The key must have at least 32 characters and no spaces.');
+    return;
+  }
+  PropertiesService.getScriptProperties().setProperty('CENTRAL_SYNC_SECRET', secret);
+  ui.alert('Saved. The central sync key is set.');
+}
+
 var CENTRAL_CONFIG = {
   spreadsheet: function () { return SpreadsheetApp.openById(CONFIG.SPREADSHEET_ID); },
   sheets: [
